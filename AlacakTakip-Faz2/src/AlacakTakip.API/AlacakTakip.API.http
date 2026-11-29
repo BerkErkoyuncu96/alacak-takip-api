@@ -1,0 +1,68 @@
+# Visual Studio / Rider / VS Code (REST Client) ile çalıştırılabilir örnek istekler.
+# Port'u 'dotnet run' çıktısındaki https adresine göre güncelleyin.
+@host = https://localhost:7001
+@customerId = BURAYA-CARI-ID
+
+### 1) Cari oluştur
+POST {{host}}/api/customers
+Content-Type: application/json
+
+{
+  "title": "Demo Ticaret A.Ş.",
+  "taxNumber": "1234567890",
+  "iban": "TR33 0006 1005 1978 6457 8413 26"
+}
+
+### 2) Vadesi geçmiş fatura
+POST {{host}}/api/invoices
+Content-Type: application/json
+
+{
+  "customerId": "{{customerId}}",
+  "number": "F-2026-001",
+  "amount": 1000.00,
+  "currency": "TRY",
+  "issueDate": "2026-09-01",
+  "dueDate": "2026-10-01"
+}
+
+### 3) Vadesi gelecek fatura
+POST {{host}}/api/invoices
+Content-Type: application/json
+
+{
+  "customerId": "{{customerId}}",
+  "number": "F-2026-002",
+  "amount": 2500.00,
+  "currency": "TRY",
+  "issueDate": "2026-11-20",
+  "dueDate": "2026-12-20"
+}
+
+### 4) Tahsilat (1500 TL): önce eski fatura kapanır, kalan 500 TL yenisine uygulanır
+POST {{host}}/api/payments
+Content-Type: application/json
+Idempotency-Key: odeme-001
+
+{
+  "customerId": "{{customerId}}",
+  "amount": 1500.00,
+  "currency": "TRY"
+}
+
+### 5) Aynı isteği tekrar gönder: yeni kayıt oluşmaz, 200 döner
+POST {{host}}/api/payments
+Content-Type: application/json
+Idempotency-Key: odeme-001
+
+{
+  "customerId": "{{customerId}}",
+  "amount": 1500.00,
+  "currency": "TRY"
+}
+
+### 6) Cari bakiyesi: borç 3500, alacak 1500, bakiye 2000
+GET {{host}}/api/customers/{{customerId}}
+
+### 7) Carinin faturaları
+GET {{host}}/api/invoices?customerId={{customerId}}

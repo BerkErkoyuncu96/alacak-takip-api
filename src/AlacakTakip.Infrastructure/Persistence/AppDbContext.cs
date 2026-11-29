@@ -1,3 +1,4 @@
+using AlacakTakip.Application.Common.Abstractions;
 using AlacakTakip.Domain.Customers;
 using AlacakTakip.Domain.Invoices;
 using AlacakTakip.Domain.Ledger;
@@ -6,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AlacakTakip.Infrastructure.Persistence;
 
-public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options)
+public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(options), IApplicationDbContext
 {
     public DbSet<Customer> Customers => Set<Customer>();
     public DbSet<Invoice> Invoices => Set<Invoice>();
