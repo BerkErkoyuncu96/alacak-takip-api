@@ -13,7 +13,11 @@ public sealed record PaymentDto(
     PaymentStatus Status,
     DateTimeOffset ReceivedAt,
     IReadOnlyList<PaymentAllocationDto> Allocations,
-    decimal UnappliedAmount)
+    decimal UnappliedAmount,
+    Guid? CreatedByUserId,
+    Guid? DecidedByUserId,
+    DateTimeOffset? DecidedAt,
+    string? RejectionReason)
 {
     public static PaymentDto From(Payment payment) => new(
         payment.Id,
@@ -24,5 +28,19 @@ public sealed record PaymentDto(
         payment.Status,
         payment.ReceivedAt,
         payment.Allocations.Select(a => new PaymentAllocationDto(a.InvoiceId, a.Amount.Amount)).ToList(),
-        payment.UnappliedAmount.Amount);
+        payment.UnappliedAmount.Amount,
+        payment.CreatedByUserId,
+        payment.DecidedByUserId,
+        payment.DecidedAt,
+        payment.RejectionReason);
 }
+
+/// <summary>Checker'ın onay kuyruğunda gördüğü özet.</summary>
+public sealed record PendingPaymentDto(
+    Guid Id,
+    Guid CustomerId,
+    string CustomerTitle,
+    decimal Amount,
+    string Currency,
+    DateTimeOffset ReceivedAt,
+    string CreatedBy);

@@ -42,11 +42,13 @@ public class PaymentAllocatorTests
     public void Onay_bekleyen_tahsilat_mahsup_edilemez()
     {
         var invoice = Invoice.Create(CustomerId, "F-004", Money.Try(100m), Today, Today.AddDays(30));
-        var payment = Payment.Create(CustomerId, Money.Try(100m), PaymentChannel.Manual, "key-pending", DateTimeOffset.UtcNow, requiresApproval: true);
+        var payment = Payment.Create(CustomerId, Money.Try(100m), PaymentChannel.Manual, "key-pending",
+            DateTimeOffset.UtcNow, createdByUserId: Guid.CreateVersion7(), requiresApproval: true);
 
         Assert.Throws<DomainException>(() => PaymentAllocator.Allocate(payment, [invoice], Today));
     }
 
     private static Payment CompletedPayment(decimal amount) =>
-        Payment.Create(CustomerId, Money.Try(amount), PaymentChannel.Manual, Guid.NewGuid().ToString(), DateTimeOffset.UtcNow, requiresApproval: false);
+        Payment.Create(CustomerId, Money.Try(amount), PaymentChannel.Manual, Guid.NewGuid().ToString(),
+            DateTimeOffset.UtcNow, createdByUserId: null, requiresApproval: false);
 }

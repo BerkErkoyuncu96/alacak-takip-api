@@ -109,3 +109,98 @@ POST {{host}}/api/auth/login
 Content-Type: application/json
 
 { "username": "maker", "password": "yanlis" }
+
+### ================= FAZ 3.2: MAKER-CHECKER =================
+### Önce yukarıdaki 1) maker girişini ve 2) cari oluşturmayı çalıştır.
+
+### 14) Admin girişi
+# @name adminLogin
+POST {{host}}/api/auth/login
+Content-Type: application/json
+
+{ "username": "admin", "password": "Admin123!" }
+
+### 15) Checker girişi
+# @name checker2
+POST {{host}}/api/auth/login
+Content-Type: application/json
+
+{ "username": "checker", "password": "Checker123!" }
+
+### 16) Maker 75.000 TL tahsilat girer → 202, status: PendingApproval, allocations boş
+# @name bigPayment
+POST {{host}}/api/payments
+Authorization: Bearer {{login.response.body.$.accessToken}}
+Content-Type: application/json
+Idempotency-Key: buyuk-{{customer.response.body.$.id}}
+
+{
+  "customerId": "{{customer.response.body.$.id}}",
+  "amount": 75000.00,
+  "currency": "TRY"
+}
+
+### 17) Maker kendi tahsilatını onaylamaya çalışır → 403 (Maker'ın onay yetkisi yok)
+POST {{host}}/api/payments/{{bigPayment.response.body.$.id}}/approve
+Authorization: Bearer {{login.response.body.$.accessToken}}
+
+### 18) Checker onay kuyruğunu görür → 200, listede 75.000 TL ve createdBy: maker
+GET {{host}}/api/payments/pending
+Authorization: Bearer {{checker2.response.body.$.accessToken}}
+
+### 19) Checker onaylar → 200, status: Completed, allocations dolu
+POST {{host}}/api/payments/{{bigPayment.response.body.$.id}}/approve
+Authorization: Bearer {{checker2.response.body.$.accessToken}}
+
+### 20) Aynı tahsilatı tekrar onaylamaya çalışır → 422 "onay beklemiyor"
+POST {{host}}/api/payments/{{bigPayment.response.body.$.id}}/approve
+Authorization: Bearer {{checker2.response.body.$.accessToken}}
+
+### 21) Maker başka bir büyük tahsilat girer → 202
+# @name toReject
+POST {{host}}/api/payments
+Authorization: Bearer {{login.response.body.$.accessToken}}
+Content-Type: application/json
+Idempotency-Key: red-{{customer.response.body.$.id}}
+
+{
+  "customerId": "{{customer.response.body.$.id}}",
+  "amount": 60000.00,
+  "currency": "TRY"
+}
+
+### 22) Checker gerekçesiz reddetmeye çalışır → 400
+POST {{host}}/api/payments/{{toReject.response.body.$.id}}/reject
+Authorization: Bearer {{checker2.response.body.$.accessToken}}
+Content-Type: application/json
+
+{ "reason": "" }
+
+### 23) Checker gerekçeyle reddeder → 200, status: Rejected
+POST {{host}}/api/payments/{{toReject.response.body.$.id}}/reject
+Authorization: Bearer {{checker2.response.body.$.accessToken}}
+Content-Type: application/json
+
+{ "reason": "Dekont tutarı ile uyuşmuyor" }
+
+### 24) Admin büyük tahsilat girer → 202
+# @name adminPayment
+POST {{host}}/api/payments
+Authorization: Bearer {{adminLogin.response.body.$.accessToken}}
+Content-Type: application/json
+Idempotency-Key: admin-{{customer.response.body.$.id}}
+
+{
+  "customerId": "{{customer.response.body.$.id}}",
+  "amount": 55000.00,
+  "currency": "TRY"
+}
+
+### 25) Admin KENDİ tahsilatını onaylamaya çalışır → 422 "Dört göz kuralı"
+POST {{host}}/api/payments/{{adminPayment.response.body.$.id}}/approve
+Authorization: Bearer {{adminLogin.response.body.$.accessToken}}
+
+### 26) Cari bakiyesi: sadece onaylanan 75.000 hesaba yansımış olmalı
+###     (reddedilen 60.000 ve bekleyen 55.000 yansımamalı)
+GET {{host}}/api/customers/{{customer.response.body.$.id}}
+Authorization: Bearer {{login.response.body.$.accessToken}}

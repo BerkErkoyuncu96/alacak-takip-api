@@ -1,0 +1,33 @@
+﻿using AlacakTakip.Application.Common.Abstractions;
+using AlacakTakip.Application.Common.Exceptions;
+using MediatR;
+using Microsoft.EntityFrameworkCore;
+
+namespace AlacakTakip.Application.Payments.Commands;
+
+public sealed record ApprovePaymentCommand(Guid PaymentId) : IRequest<PaymentDto>;
+
+/// <summary>
+/// Onay: tahsilat kesinleşir, faturalara mahsup edilir ve cariye işlenir; hepsi tek transaction.
+/// Aynı anda iki onay gelirse RowVersion sayesinde ikincisi DbUpdateConcurrencyException (409) alır.
+/// </summary>
+public sealed class ApprovePaymentHandler(
+    IApplicationDbContext db,
+    ICurrentUser currentUser,
+    TimeProvider time) : IRequestHandler<ApprovePaymentCommand, PaymentDto>
+{
+    public async Task<PaymentDto> Handle(ApprovePaymentCommand request, CancellationToken cancellationToken)
+    {
+        var payment = await db.Payments
+            .Include(p => p.Allocations)
+            .FirstOrDefaultAsync(p => p.Id == request.PaymentId, cancellationToken)
+            ?? throw new NotFoundException("Tahsilat", request.PaymentId);
+
+        var now = time.GetUtcNow();
+        payment.Approve(currentUser.UserId, now);
+        await PaymentPosting.PostAsync(db, payment, now, cancellationToken);
+
+        await db.SaveChangesAsync(cancellationToken);
+        return PaymentDto.From(payment);
+    }
+}

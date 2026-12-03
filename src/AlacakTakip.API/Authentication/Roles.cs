@@ -9,4 +9,7 @@ public static class Roles
 
     /// <summary>Kayıt oluşturabilenler.</summary>
     public const string CanWrite = Admin + "," + Maker;
+
+    /// <summary>Onay bekleyen tahsilatı onaylayabilen/reddedebilenler.</summary>
+    public const string CanApprove = Admin + "," + Checker;
 }

@@ -9,6 +9,7 @@ using AlacakTakip.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.IdentityModel.Tokens;
+using AlacakTakip.Application.Payments;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -24,6 +25,13 @@ builder.Services.AddInfrastructure(connectionString);
 
 builder.Services.AddSingleton(jwtOptions);
 builder.Services.AddSingleton<ITokenService, JwtTokenService>();
+
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<ICurrentUser, HttpCurrentUser>();
+
+var approvalOptions = builder.Configuration.GetSection(PaymentApprovalOptions.SectionName).Get<PaymentApprovalOptions>()
+    ?? new PaymentApprovalOptions();
+builder.Services.AddSingleton(approvalOptions);
 
 builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)

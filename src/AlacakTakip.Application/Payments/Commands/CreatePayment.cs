@@ -1,10 +1,7 @@
 using AlacakTakip.Application.Common.Abstractions;
 using AlacakTakip.Application.Common.Exceptions;
 using AlacakTakip.Domain.Common;
-using AlacakTakip.Domain.Invoices;
-using AlacakTakip.Domain.Ledger;
 using AlacakTakip.Domain.Payments;
-using AlacakTakip.Domain.Services;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -30,12 +27,14 @@ public sealed class CreatePaymentValidator : AbstractValidator<CreatePaymentComm
 }
 
 /// <summary>
-/// Manuel tahsilat: kaydı oluşturur, açık faturalara FIFO mahsup eder ve cariye alacak kaydı atar.
-/// Hepsi tek SaveChanges = tek transaction: ya hepsi yazılır ya hiçbiri.
-/// Faz 3'te eşik üstü tutarlar maker-checker onayına düşecek; Faz 4'te idempotency eşzamanlı isteklere karşı sağlamlaştırılacak.
+/// Manuel tahsilat. Eşik altıysa hemen kesinleşir (mahsup + ledger, tek transaction).
+/// Eşik ve üstüyse PendingApproval olarak kaydedilir; mahsup ve ledger onay anında yapılır.
 /// </summary>
-public sealed class CreatePaymentHandler(IApplicationDbContext db, TimeProvider time)
-    : IRequestHandler<CreatePaymentCommand, CreatePaymentResult>
+public sealed class CreatePaymentHandler(
+    IApplicationDbContext db,
+    ICurrentUser currentUser,
+    PaymentApprovalOptions approvalOptions,
+    TimeProvider time) : IRequestHandler<CreatePaymentCommand, CreatePaymentResult>
 {
     public async Task<CreatePaymentResult> Handle(CreatePaymentCommand request, CancellationToken cancellationToken)
     {
@@ -52,24 +51,23 @@ public sealed class CreatePaymentHandler(IApplicationDbContext db, TimeProvider 
             throw new NotFoundException("Cari", request.CustomerId);
 
         var now = time.GetUtcNow();
-        var today = DateOnly.FromDateTime(now.UtcDateTime);
+        var amount = new Money(request.Amount, request.Currency);
+        var requiresApproval = approvalOptions.RequiresApproval(amount);
 
         var payment = Payment.Create(
             request.CustomerId,
-            new Money(request.Amount, request.Currency),
+            amount,
             PaymentChannel.Manual,
             key,
             now,
-            requiresApproval: false);
-
-        var openInvoices = await db.Invoices
-            .Where(i => i.CustomerId == request.CustomerId && i.Status != InvoiceStatus.Paid)
-            .ToListAsync(cancellationToken);
-
-        PaymentAllocator.Allocate(payment, openInvoices, today);
+            createdByUserId: currentUser.UserId,
+            requiresApproval: requiresApproval);
 
         db.Payments.Add(payment);
-        db.LedgerEntries.Add(LedgerEntry.ForPayment(payment, now));
+
+        if (!requiresApproval)
+            await PaymentPosting.PostAsync(db, payment, now, cancellationToken);
+
         await db.SaveChangesAsync(cancellationToken);
 
         return new CreatePaymentResult(PaymentDto.From(payment), IsDuplicate: false);
