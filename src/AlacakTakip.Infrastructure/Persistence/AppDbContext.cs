@@ -4,6 +4,7 @@ using AlacakTakip.Domain.Invoices;
 using AlacakTakip.Domain.Ledger;
 using AlacakTakip.Domain.Payments;
 using AlacakTakip.Domain.Users;
+using AlacakTakip.Domain.Webhooks;
 using Microsoft.EntityFrameworkCore;
 
 namespace AlacakTakip.Infrastructure.Persistence;
@@ -17,6 +18,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<LedgerEntry> LedgerEntries => Set<LedgerEntry>();
     public DbSet<User> Users => Set<User>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
+    public DbSet<WebhookEvent> WebhookEvents => Set<WebhookEvent>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

@@ -3,6 +3,7 @@ using AlacakTakip.Domain.Invoices;
 using AlacakTakip.Domain.Ledger;
 using AlacakTakip.Domain.Payments;
 using AlacakTakip.Domain.Users;
+using AlacakTakip.Domain.Webhooks;
 using Microsoft.EntityFrameworkCore;
 
 namespace AlacakTakip.Application.Common.Abstractions;
@@ -17,6 +18,7 @@ public interface IApplicationDbContext
     DbSet<Payment> Payments { get; }
     DbSet<LedgerEntry> LedgerEntries { get; }
     DbSet<User> Users { get; }
+    DbSet<WebhookEvent> WebhookEvents { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

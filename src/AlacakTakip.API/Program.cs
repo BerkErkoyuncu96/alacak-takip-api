@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.IdentityModel.Tokens;
 using Serilog;
+using AlacakTakip.API.Webhooks;
 
 // Uygulama tam ayağa kalkmadan önceki hatalar da (ör. eksik ayar) loglanabilsin diye geçici logger.
 Log.Logger = new LoggerConfiguration().WriteTo.Console().CreateBootstrapLogger();
@@ -44,6 +45,13 @@ try
     var approvalOptions = builder.Configuration.GetSection(PaymentApprovalOptions.SectionName).Get<PaymentApprovalOptions>()
         ?? new PaymentApprovalOptions();
     builder.Services.AddSingleton(approvalOptions);
+
+
+    var webhookOptions = builder.Configuration.GetSection(WebhookOptions.SectionName).Get<WebhookOptions>()
+        ?? new WebhookOptions();
+    webhookOptions.Validate();
+    builder.Services.AddSingleton(webhookOptions);
+    builder.Services.AddSingleton<WebhookSignatureVerifier>();
 
     builder.Services
         .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
