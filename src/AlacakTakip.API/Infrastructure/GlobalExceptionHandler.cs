@@ -19,6 +19,7 @@ internal sealed class GlobalExceptionHandler(
     {
         var (status, title) = exception switch
         {
+            UnauthorizedException => (StatusCodes.Status401Unauthorized, "Kimlik doğrulama başarısız"),
             ValidationException => (StatusCodes.Status400BadRequest, "Doğrulama hatası"),
             NotFoundException => (StatusCodes.Status404NotFound, "Kayıt bulunamadı"),
             ConflictException => (StatusCodes.Status409Conflict, "Çakışma"),

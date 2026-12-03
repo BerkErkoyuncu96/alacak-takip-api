@@ -1,8 +1,10 @@
+using AlacakTakip.API.Authentication;
 using AlacakTakip.API.Contracts;
 using AlacakTakip.Application.Payments;
 using AlacakTakip.Application.Payments.Commands;
 using AlacakTakip.Application.Payments.Queries;
 using MediatR;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace AlacakTakip.API.Controllers;
@@ -16,6 +18,7 @@ public sealed class PaymentsController(ISender sender) : ControllerBase
     /// ilk işlemin sonucunu 200 ile döner (ilk istek 201).
     /// </summary>
     [HttpPost]
+    [Authorize(Roles = Roles.CanWrite)]
     [ProducesResponseType<PaymentDto>(StatusCodes.Status201Created)]
     [ProducesResponseType<PaymentDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]

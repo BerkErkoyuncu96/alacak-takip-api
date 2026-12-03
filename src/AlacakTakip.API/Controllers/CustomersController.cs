@@ -1,8 +1,10 @@
+using AlacakTakip.API.Authentication;
 using AlacakTakip.Application.Common.Models;
 using AlacakTakip.Application.Customers;
 using AlacakTakip.Application.Customers.Commands;
 using AlacakTakip.Application.Customers.Queries;
 using MediatR;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace AlacakTakip.API.Controllers;
@@ -12,6 +14,7 @@ namespace AlacakTakip.API.Controllers;
 public sealed class CustomersController(ISender sender) : ControllerBase
 {
     [HttpPost]
+    [Authorize(Roles = Roles.CanWrite)]
     [ProducesResponseType(StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]

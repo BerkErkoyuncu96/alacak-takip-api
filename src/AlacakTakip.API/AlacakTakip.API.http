@@ -1,24 +1,31 @@
-# Visual Studio / Rider / VS Code (REST Client) ile çalıştırılabilir örnek istekler.
-# Port'u 'dotnet run' çıktısındaki https adresine göre güncelleyin.
-@host = https://localhost:7001
-@customerId = BURAYA-CARI-ID
+@host = https://localhost:7180
 
-### 1) Cari oluştur
+### 1) Maker olarak giriş
+# @name login
+POST {{host}}/api/auth/login
+Content-Type: application/json
+
+{ "username": "maker", "password": "Maker123!" }
+
+### 2) Cari oluştur (her çalıştırmada farklı vergi no)
+# @name customer
 POST {{host}}/api/customers
+Authorization: Bearer {{login.response.body.$.accessToken}}
 Content-Type: application/json
 
 {
   "title": "Demo Ticaret A.Ş.",
-  "taxNumber": "1234567890",
+  "taxNumber": "12345{{$randomInt 10000 99999}}",
   "iban": "TR33 0006 1005 1978 6457 8413 26"
 }
 
-### 2) Vadesi geçmiş fatura
+### 3) Vadesi geçmiş fatura (1000 TL)
 POST {{host}}/api/invoices
+Authorization: Bearer {{login.response.body.$.accessToken}}
 Content-Type: application/json
 
 {
-  "customerId": "{{customerId}}",
+  "customerId": "{{customer.response.body.$.id}}",
   "number": "F-2026-001",
   "amount": 1000.00,
   "currency": "TRY",
@@ -26,12 +33,13 @@ Content-Type: application/json
   "dueDate": "2026-10-01"
 }
 
-### 3) Vadesi gelecek fatura
+### 4) Vadesi gelecek fatura (2500 TL)
 POST {{host}}/api/invoices
+Authorization: Bearer {{login.response.body.$.accessToken}}
 Content-Type: application/json
 
 {
-  "customerId": "{{customerId}}",
+  "customerId": "{{customer.response.body.$.id}}",
   "number": "F-2026-002",
   "amount": 2500.00,
   "currency": "TRY",
@@ -39,30 +47,65 @@ Content-Type: application/json
   "dueDate": "2026-12-20"
 }
 
-### 4) Tahsilat (1500 TL): önce eski fatura kapanır, kalan 500 TL yenisine uygulanır
+### 5) Tahsilat 1500 TL → 201, önce eski fatura kapanır
 POST {{host}}/api/payments
+Authorization: Bearer {{login.response.body.$.accessToken}}
 Content-Type: application/json
-Idempotency-Key: odeme-001
+Idempotency-Key: odeme-{{customer.response.body.$.id}}
 
 {
-  "customerId": "{{customerId}}",
+  "customerId": "{{customer.response.body.$.id}}",
   "amount": 1500.00,
   "currency": "TRY"
 }
 
-### 5) Aynı isteği tekrar gönder: yeni kayıt oluşmaz, 200 döner
+### 6) Aynı tahsilatı tekrar gönder → 200, yeni kayıt yok
 POST {{host}}/api/payments
+Authorization: Bearer {{login.response.body.$.accessToken}}
 Content-Type: application/json
-Idempotency-Key: odeme-001
+Idempotency-Key: odeme-{{customer.response.body.$.id}}
 
 {
-  "customerId": "{{customerId}}",
+  "customerId": "{{customer.response.body.$.id}}",
   "amount": 1500.00,
   "currency": "TRY"
 }
 
-### 6) Cari bakiyesi: borç 3500, alacak 1500, bakiye 2000
-GET {{host}}/api/customers/{{customerId}}
+### 7) Cari bakiyesi → borç 3500, alacak 1500, bakiye 2000
+GET {{host}}/api/customers/{{customer.response.body.$.id}}
+Authorization: Bearer {{login.response.body.$.accessToken}}
 
-### 7) Carinin faturaları
-GET {{host}}/api/invoices?customerId={{customerId}}
+### 8) Token olmadan istek → 401
+GET {{host}}/api/customers
+
+### 9) Token yenile → 200, yeni token çifti
+POST {{host}}/api/auth/refresh
+Content-Type: application/json
+
+{ "refreshToken": "{{login.response.body.$.refreshToken}}" }
+
+### 10) AYNI refresh token'ı tekrar kullan → 401 (çalınmış token kabul edilir, tüm oturumlar kapanır)
+POST {{host}}/api/auth/refresh
+Content-Type: application/json
+
+{ "refreshToken": "{{login.response.body.$.refreshToken}}" }
+
+### 11) Checker olarak giriş
+# @name checkerLogin
+POST {{host}}/api/auth/login
+Content-Type: application/json
+
+{ "username": "checker", "password": "Checker123!" }
+
+### 12) Checker cari oluşturmaya çalışır → 403
+POST {{host}}/api/customers
+Authorization: Bearer {{checkerLogin.response.body.$.accessToken}}
+Content-Type: application/json
+
+{ "title": "Yetkisiz Deneme", "taxNumber": "9999999999", "iban": null }
+
+### 13) Yanlış parola → 401 ve "Kullanıcı adı veya parola hatalı."
+POST {{host}}/api/auth/login
+Content-Type: application/json
+
+{ "username": "maker", "password": "yanlis" }

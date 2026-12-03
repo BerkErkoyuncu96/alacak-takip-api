@@ -3,6 +3,7 @@ using AlacakTakip.Domain.Customers;
 using AlacakTakip.Domain.Invoices;
 using AlacakTakip.Domain.Ledger;
 using AlacakTakip.Domain.Payments;
+using AlacakTakip.Domain.Users;
 using Microsoft.EntityFrameworkCore;
 
 namespace AlacakTakip.Infrastructure.Persistence;
@@ -14,10 +15,11 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<Payment> Payments => Set<Payment>();
     public DbSet<PaymentAllocation> PaymentAllocations => Set<PaymentAllocation>();
     public DbSet<LedgerEntry> LedgerEntries => Set<LedgerEntry>();
+    public DbSet<User> Users => Set<User>();
+    public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
-        // Bu assembly'deki tüm IEntityTypeConfiguration<T> sınıflarını otomatik uygular.
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);
     }
 }

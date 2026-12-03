@@ -1,8 +1,10 @@
+using AlacakTakip.API.Authentication;
 using AlacakTakip.Application.Common.Models;
 using AlacakTakip.Application.Invoices;
 using AlacakTakip.Application.Invoices.Commands;
 using AlacakTakip.Application.Invoices.Queries;
 using MediatR;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace AlacakTakip.API.Controllers;
@@ -12,6 +14,7 @@ namespace AlacakTakip.API.Controllers;
 public sealed class InvoicesController(ISender sender) : ControllerBase
 {
     [HttpPost]
+    [Authorize(Roles = Roles.CanWrite)]
     [ProducesResponseType(StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
