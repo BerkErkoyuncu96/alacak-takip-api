@@ -219,3 +219,20 @@ Idempotency-Key: odeme-{{customer.response.body.$.id}}
   "amount": 999.00,
   "currency": "TRY"
 }
+### ================= FAZ 4.3: AGING RAPORU =================
+
+### 28) Tüm cariler, bugüne göre
+GET {{host}}/api/reports/aging
+Authorization: Bearer {{login.response.body.$.accessToken}}
+
+### 29) Tek cari, TL
+GET {{host}}/api/reports/aging?customerId={{customer.response.body.$.id}}&currency=TRY
+Authorization: Bearer {{login.response.body.$.accessToken}}
+
+### 30) Geçmiş tarihe göre (1 Ekim 2026: o gün ilk faturanın vadesi henüz gelmemişti)
+GET {{host}}/api/reports/aging?customerId={{customer.response.body.$.id}}&asOfDate=2026-10-01
+Authorization: Bearer {{login.response.body.$.accessToken}}
+
+### 31) Geçersiz para birimi → 400
+GET {{host}}/api/reports/aging?currency=TL
+Authorization: Bearer {{login.response.body.$.accessToken}}
