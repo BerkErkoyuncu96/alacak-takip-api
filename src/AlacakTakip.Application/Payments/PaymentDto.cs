@@ -27,7 +27,7 @@ public sealed record PaymentDto(
         payment.Channel,
         payment.Status,
         payment.ReceivedAt,
-        payment.Allocations.Select(a => new PaymentAllocationDto(a.InvoiceId, a.Amount.Amount)).ToList(),
+        payment.Allocations.OrderBy(a => a.Sequence).Select(a => new PaymentAllocationDto(a.InvoiceId, a.Amount.Amount)).ToList(),
         payment.UnappliedAmount.Amount,
         payment.CreatedByUserId,
         payment.DecidedByUserId,

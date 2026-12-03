@@ -271,6 +271,9 @@ namespace AlacakTakip.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("PaymentId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<int>("Sequence")
+                        .HasColumnType("int");
+
                     b.ComplexProperty(typeof(Dictionary<string, object>), "Amount", "AlacakTakip.Domain.Payments.PaymentAllocation.Amount#Money", b1 =>
                         {
                             b1.IsRequired();

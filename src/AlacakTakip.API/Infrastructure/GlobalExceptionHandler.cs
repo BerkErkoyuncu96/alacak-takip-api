@@ -3,6 +3,7 @@ using AlacakTakip.Domain.Common;
 using FluentValidation;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace AlacakTakip.API.Infrastructure;
@@ -15,17 +16,32 @@ internal sealed class GlobalExceptionHandler(
     IProblemDetailsService problemDetailsService,
     ILogger<GlobalExceptionHandler> logger) : IExceptionHandler
 {
+    // SQL Server: 2601 = unique index ihlali, 2627 = unique/primary key constraint ihlali.
+    private const int SqlUniqueIndexViolation = 2601;
+    private const int SqlUniqueConstraintViolation = 2627;
+
     public async ValueTask<bool> TryHandleAsync(HttpContext httpContext, Exception exception, CancellationToken cancellationToken)
     {
-        var (status, title) = exception switch
+        var (status, title, detail) = exception switch
         {
-            UnauthorizedException => (StatusCodes.Status401Unauthorized, "Kimlik doğrulama başarısız"),
-            ValidationException => (StatusCodes.Status400BadRequest, "Doğrulama hatası"),
-            NotFoundException => (StatusCodes.Status404NotFound, "Kayıt bulunamadı"),
-            ConflictException => (StatusCodes.Status409Conflict, "Çakışma"),
-            DbUpdateConcurrencyException => (StatusCodes.Status409Conflict, "Kayıt başka bir işlem tarafından değiştirildi"),
-            DomainException => (StatusCodes.Status422UnprocessableEntity, "İş kuralı ihlali"),
-            _ => (StatusCodes.Status500InternalServerError, "Beklenmeyen bir hata oluştu")
+            ValidationException =>
+                (StatusCodes.Status400BadRequest, "Doğrulama hatası", "Bir veya daha fazla alan geçersiz."),
+            UnauthorizedException =>
+                (StatusCodes.Status401Unauthorized, "Kimlik doğrulama başarısız", exception.Message),
+            NotFoundException =>
+                (StatusCodes.Status404NotFound, "Kayıt bulunamadı", exception.Message),
+            ConflictException =>
+                (StatusCodes.Status409Conflict, "Çakışma", exception.Message),
+            DbUpdateConcurrencyException =>
+                (StatusCodes.Status409Conflict, "Kayıt başka bir işlem tarafından değiştirildi", "Lütfen kaydı yeniden okuyup tekrar deneyin."),
+            DbUpdateException { InnerException: SqlException { Number: SqlUniqueIndexViolation or SqlUniqueConstraintViolation } } =>
+                (StatusCodes.Status409Conflict, "Kayıt zaten mevcut", "Aynı benzersiz değere sahip bir kayıt eşzamanlı olarak oluşturuldu."),
+            IdempotencyKeyReuseException =>
+                (StatusCodes.Status422UnprocessableEntity, "Idempotency anahtarı yeniden kullanıldı", exception.Message),
+            DomainException =>
+                (StatusCodes.Status422UnprocessableEntity, "İş kuralı ihlali", exception.Message),
+            _ =>
+                (StatusCodes.Status500InternalServerError, "Beklenmeyen bir hata oluştu", (string?)null)
         };
 
         if (status == StatusCodes.Status500InternalServerError)
@@ -35,13 +51,7 @@ internal sealed class GlobalExceptionHandler(
         {
             Status = status,
             Title = title,
-            Detail = status switch
-            {
-                StatusCodes.Status500InternalServerError => null,
-                StatusCodes.Status400BadRequest => "Bir veya daha fazla alan geçersiz.",
-                StatusCodes.Status409Conflict when exception is DbUpdateConcurrencyException => "Lütfen kaydı yeniden okuyup tekrar deneyin.",
-                _ => exception.Message
-            }
+            Detail = detail
         };
 
         if (exception is ValidationException validation)

@@ -99,6 +99,6 @@ public sealed class Payment : Entity
         if (!amount.IsPositive || amount > UnappliedAmount)
             throw new DomainException($"Mahsup tutarı ({amount}) tahsilatın kalan tutarını ({UnappliedAmount}) aşamaz.");
 
-        _allocations.Add(PaymentAllocation.Create(Id, invoiceId, amount));
+        _allocations.Add(PaymentAllocation.Create(Id, invoiceId, amount, sequence: _allocations.Count + 1));
     }
 }

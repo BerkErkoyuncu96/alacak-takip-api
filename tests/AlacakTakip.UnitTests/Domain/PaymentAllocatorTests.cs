@@ -27,6 +27,21 @@ public class PaymentAllocatorTests
     }
 
     [Fact]
+    public void Mahsup_satirlari_FIFO_sirasiyla_numaralanir()
+    {
+        var newer = Invoice.Create(CustomerId, "F-002", Money.Try(500m), Today.AddDays(-10), Today.AddDays(20));
+        var older = Invoice.Create(CustomerId, "F-001", Money.Try(300m), Today.AddDays(-40), Today.AddDays(-10));
+        var payment = CompletedPayment(800m);
+
+        PaymentAllocator.Allocate(payment, [newer, older], Today);
+
+        var ordered = payment.Allocations.OrderBy(a => a.Sequence).ToList();
+        Assert.Equal([1, 2], ordered.Select(a => a.Sequence));
+        Assert.Equal(older.Id, ordered[0].InvoiceId); // vadesi en eski olan ilk sırada
+        Assert.Equal(newer.Id, ordered[1].InvoiceId);
+    }
+
+    [Fact]
     public void Fazla_odeme_uygulanamayan_tutar_olarak_doner()
     {
         var invoice = Invoice.Create(CustomerId, "F-003", Money.Try(100m), Today, Today.AddDays(30));

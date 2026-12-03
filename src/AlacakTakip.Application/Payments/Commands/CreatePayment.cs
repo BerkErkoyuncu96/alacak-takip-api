@@ -27,8 +27,11 @@ public sealed class CreatePaymentValidator : AbstractValidator<CreatePaymentComm
 }
 
 /// <summary>
-/// Manuel tahsilat. Eşik altıysa hemen kesinleşir (mahsup + ledger, tek transaction).
-/// Eşik ve üstüyse PendingApproval olarak kaydedilir; mahsup ve ledger onay anında yapılır.
+/// Manuel tahsilat. Idempotency iki katmanlı:
+/// 1) Önce anahtar aranır; varsa ilk sonucu döner (hızlı yol).
+/// 2) Aynı anahtarla eşzamanlı gelen istekler 1. kontrolü birlikte geçebilir. Bu durumda veritabanındaki
+///    unique index ikinci kaydı reddeder; yakalanır ve kazanan kayıt döndürülür. Kaynak doğru = veritabanı.
+/// Anahtar farklı içerikle tekrar gelirse 422.
 /// </summary>
 public sealed class CreatePaymentHandler(
     IApplicationDbContext db,
@@ -40,12 +43,9 @@ public sealed class CreatePaymentHandler(
     {
         var key = request.IdempotencyKey.Trim();
 
-        var existing = await db.Payments
-            .AsNoTracking()
-            .Include(p => p.Allocations)
-            .FirstOrDefaultAsync(p => p.IdempotencyKey == key, cancellationToken);
+        var existing = await FindByKeyAsync(key, cancellationToken);
         if (existing is not null)
-            return new CreatePaymentResult(PaymentDto.From(existing), IsDuplicate: true);
+            return Replay(existing, request);
 
         if (!await db.Customers.AnyAsync(c => c.Id == request.CustomerId, cancellationToken))
             throw new NotFoundException("Cari", request.CustomerId);
@@ -68,8 +68,40 @@ public sealed class CreatePaymentHandler(
         if (!requiresApproval)
             await PaymentPosting.PostAsync(db, payment, now, cancellationToken);
 
-        await db.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            // Aynı anahtarla eşzamanlı gelen başka bir istek bizden önce kaydetmiş olabilir.
+            // Öyleyse onun sonucunu dön; değilse hata gerçektir, yukarı fırlat (ör. farklı anahtarla aynı faturaya
+            // eşzamanlı mahsup → RowVersion çakışması → 409, istemci yeniden dener).
+            var winner = await FindByKeyAsync(key, cancellationToken);
+            if (winner is null)
+                throw;
+
+            return Replay(winner, request);
+        }
 
         return new CreatePaymentResult(PaymentDto.From(payment), IsDuplicate: false);
+    }
+
+    private Task<Payment?> FindByKeyAsync(string key, CancellationToken cancellationToken) =>
+        db.Payments
+            .AsNoTracking()
+            .Include(p => p.Allocations)
+            .FirstOrDefaultAsync(p => p.IdempotencyKey == key, cancellationToken);
+
+    /// <summary>Kayıtlı sonucu döner; ama yalnızca istek aynıysa.</summary>
+    private static CreatePaymentResult Replay(Payment existing, CreatePaymentCommand request)
+    {
+        var isSameRequest = existing.CustomerId == request.CustomerId
+                            && existing.Amount == new Money(request.Amount, request.Currency);
+
+        if (!isSameRequest)
+            throw new IdempotencyKeyReuseException();
+
+        return new CreatePaymentResult(PaymentDto.From(existing), IsDuplicate: true);
     }
 }

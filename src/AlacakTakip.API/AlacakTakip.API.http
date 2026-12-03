@@ -204,3 +204,18 @@ Authorization: Bearer {{adminLogin.response.body.$.accessToken}}
 ###     (reddedilen 60.000 ve bekleyen 55.000 yansımamalı)
 GET {{host}}/api/customers/{{customer.response.body.$.id}}
 Authorization: Bearer {{login.response.body.$.accessToken}}
+
+### ================= FAZ 4.1: IDEMPOTENCY =================
+
+### 27) Aynı Idempotency-Key, FARKLI tutar → 422
+###     (Önce 1, 2, 3, 4 ve 5 numaralı istekler bu oturumda gönderilmiş olmalı)
+POST {{host}}/api/payments
+Authorization: Bearer {{login.response.body.$.accessToken}}
+Content-Type: application/json
+Idempotency-Key: odeme-{{customer.response.body.$.id}}
+
+{
+  "customerId": "{{customer.response.body.$.id}}",
+  "amount": 999.00,
+  "currency": "TRY"
+}
