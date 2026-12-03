@@ -236,3 +236,26 @@ Authorization: Bearer {{login.response.body.$.accessToken}}
 ### 31) Geçersiz para birimi → 400
 GET {{host}}/api/reports/aging?currency=TL
 Authorization: Bearer {{login.response.body.$.accessToken}}
+
+### ================= FAZ 4.4: HESAP EKSTRESİ =================
+### Önce bu oturumda 1, 2, 3, 4 ve 5 numaralı istekler gönderilmiş olmalı
+
+### 32) Bugünün ekstresi → devreden 0, 3 satır, kapanış 2000
+GET {{host}}/api/customers/{{customer.response.body.$.id}}/statement?from=2026-12-03&to=2026-12-03
+Authorization: Bearer {{login.response.body.$.accessToken}}
+
+### 33) Yarından başlayan dönem → bugünün hareketleri DEVREDEN bakiyeye girer: devreden 2000, satır yok
+GET {{host}}/api/customers/{{customer.response.body.$.id}}/statement?from=2026-12-04&to=2026-12-31
+Authorization: Bearer {{login.response.body.$.accessToken}}
+
+### 34) Tarih vermeden → bu ayın başından bugüne
+GET {{host}}/api/customers/{{customer.response.body.$.id}}/statement
+Authorization: Bearer {{login.response.body.$.accessToken}}
+
+### 35) Ters tarih aralığı → 400
+GET {{host}}/api/customers/{{customer.response.body.$.id}}/statement?from=2026-12-31&to=2026-12-01
+Authorization: Bearer {{login.response.body.$.accessToken}}
+
+### 36) Olmayan cari → 404
+GET {{host}}/api/customers/00000000-0000-0000-0000-000000000001/statement
+Authorization: Bearer {{login.response.body.$.accessToken}}

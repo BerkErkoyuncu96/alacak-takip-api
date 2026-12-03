@@ -3,6 +3,7 @@ using AlacakTakip.Application.Common.Models;
 using AlacakTakip.Application.Customers;
 using AlacakTakip.Application.Customers.Commands;
 using AlacakTakip.Application.Customers.Queries;
+using AlacakTakip.Application.Reports;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -34,4 +35,20 @@ public sealed class CustomersController(ISender sender) : ControllerBase
     [ProducesResponseType<PagedResult<CustomerListItemDto>>(StatusCodes.Status200OK)]
     public async Task<PagedResult<CustomerListItemDto>> List([FromQuery] GetCustomersQuery query, CancellationToken cancellationToken) =>
         await sender.Send(query, cancellationToken);
+
+    /// <summary>
+    /// Hesap ekstresi: devreden bakiye, dönem içi hareketler ve her satırdan sonraki bakiye.
+    /// Örnek: /api/customers/{id}/statement?from=2026-12-01&amp;to=2026-12-31&amp;currency=TRY
+    /// </summary>
+    [HttpGet("{id:guid}/statement")]
+    [ProducesResponseType<CustomerStatementDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<CustomerStatementDto> Statement(
+        Guid id,
+        [FromQuery] DateOnly? from,
+        [FromQuery] DateOnly? to,
+        [FromQuery] string? currency,
+        CancellationToken cancellationToken) =>
+        await sender.Send(new GetCustomerStatementQuery(id, from, to, currency ?? "TRY"), cancellationToken);
 }
