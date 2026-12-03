@@ -30,7 +30,7 @@ public sealed class CreateInvoiceValidator : AbstractValidator<CreateInvoiceComm
     }
 }
 
-public sealed class CreateInvoiceHandler(IApplicationDbContext db, TimeProvider time)
+public sealed class CreateInvoiceHandler(IApplicationDbContext db, IReportCache reportCache, TimeProvider time)
     : IRequestHandler<CreateInvoiceCommand, Guid>
 {
     public async Task<Guid> Handle(CreateInvoiceCommand request, CancellationToken cancellationToken)
@@ -51,6 +51,9 @@ public sealed class CreateInvoiceHandler(IApplicationDbContext db, TimeProvider 
         db.Invoices.Add(invoice);
         db.LedgerEntries.Add(LedgerEntry.ForInvoice(invoice, now));
         await db.SaveChangesAsync(cancellationToken);
+
+        // Kayıt kesinleştikten SONRA: aging raporu ve bu carinin ekstreleri artık eski.
+        await reportCache.InvalidateAsync(request.CustomerId);
 
         return invoice.Id;
     }

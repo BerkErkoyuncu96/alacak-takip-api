@@ -1,15 +1,18 @@
 using AlacakTakip.Application.Common.Abstractions;
 using AlacakTakip.Infrastructure.Authentication;
+using AlacakTakip.Infrastructure.Caching;
 using AlacakTakip.Infrastructure.Persistence;
 using AlacakTakip.Infrastructure.Reports;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using StackExchange.Redis;
 
 namespace AlacakTakip.Infrastructure;
 
 public static class DependencyInjection
 {
-    public static IServiceCollection AddInfrastructure(this IServiceCollection services, string connectionString)
+    public static IServiceCollection AddInfrastructure(
+        this IServiceCollection services, string connectionString, string redisConnectionString)
     {
         // Yazma tarafı: EF Core
         services.AddDbContext<AppDbContext>(options => options.UseSqlServer(connectionString));
@@ -18,6 +21,16 @@ public static class DependencyInjection
         // Okuma tarafı (raporlar): Dapper + stored procedure
         services.AddSingleton(new SqlConnectionFactory(connectionString));
         services.AddScoped<IReportQueries, DapperReportQueries>();
+
+        // Önbellek: Redis. Bağlantı tek ve uygulama boyunca paylaşılır (ConnectionMultiplexer thread-safe'tir).
+        // AbortOnConnectFail=false: Redis kapalıyken de uygulama açılır; bağlantı arka planda yeniden denenir.
+        services.AddSingleton<IConnectionMultiplexer>(_ =>
+        {
+            var options = ConfigurationOptions.Parse(redisConnectionString);
+            options.AbortOnConnectFail = false;
+            return ConnectionMultiplexer.Connect(options);
+        });
+        services.AddSingleton<IReportCache, RedisReportCache>();
 
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<IPasswordHasher, Pbkdf2PasswordHasher>();

@@ -259,3 +259,40 @@ Authorization: Bearer {{login.response.body.$.accessToken}}
 ### 36) Olmayan cari → 404
 GET {{host}}/api/customers/00000000-0000-0000-0000-000000000001/statement
 Authorization: Bearer {{login.response.body.$.accessToken}}
+
+### ================= FAZ 5.1: REDIS CACHE =================
+### Önce bu oturumda 1, 2, 3, 4 gönderilmiş olmalı
+
+### 37) Aging (ilk çağrı) → konsolda "Cache MISS"
+GET {{host}}/api/reports/aging?currency=TRY
+Authorization: Bearer {{login.response.body.$.accessToken}}
+
+### 38) Aynı rapor tekrar → konsolda "Cache HIT", yanıt süresi belirgin şekilde daha kısa
+GET {{host}}/api/reports/aging?currency=TRY
+Authorization: Bearer {{login.response.body.$.accessToken}}
+
+### 39) Yeni fatura → konsolda "Rapor önbelleği geçersiz kılındı"
+POST {{host}}/api/invoices
+Authorization: Bearer {{login.response.body.$.accessToken}}
+Content-Type: application/json
+
+{
+  "customerId": "{{customer.response.body.$.id}}",
+  "number": "F-2026-003",
+  "amount": 750.00,
+  "currency": "TRY",
+  "issueDate": "2026-12-04",
+  "dueDate": "2027-01-04"
+}
+
+### 40) Aging tekrar → "Cache MISS" (sürüm arttı), toplamda yeni 750 TL var
+GET {{host}}/api/reports/aging?currency=TRY
+Authorization: Bearer {{login.response.body.$.accessToken}}
+
+### 41) Ekstre (ilk) → MISS
+GET {{host}}/api/customers/{{customer.response.body.$.id}}/statement
+Authorization: Bearer {{login.response.body.$.accessToken}}
+
+### 42) Ekstre tekrar → HIT
+GET {{host}}/api/customers/{{customer.response.body.$.id}}/statement
+Authorization: Bearer {{login.response.body.$.accessToken}}

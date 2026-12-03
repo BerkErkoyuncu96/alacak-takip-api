@@ -44,12 +44,11 @@ public sealed class ProcessPaymentWebhookValidator : AbstractValidator<ProcessPa
 /// <summary>
 /// Ödeme sağlayıcısı bildirimi. İmza doğrulaması API katmanında yapılmıştır; buraya sadece doğrulanmış istek gelir.
 /// - Aynı (Provider, EventId) daha önce geldiyse yeniden işlenmez (Duplicate).
-/// - payment.succeeded: tahsilat oluşturulur, faturalara mahsup edilir, ledger'a işlenir. Banka/POS tarafından
-///   teyit edilmiş para olduğu için maker-checker onayı beklemez.
-/// - Cari bulunamazsa 500 dönülmez (sağlayıcı sonsuza kadar yeniden dener); olay Failed kaydedilir, manuel incelenir.
-/// - Olay kaydı ve tahsilat tek SaveChanges = tek transaction: ya ikisi birden yazılır ya hiçbiri.
+/// - payment.succeeded: tahsilat oluşturulur, faturalara mahsup edilir, ledger'a işlenir.
+/// - Cari bulunamazsa 500 dönülmez (sağlayıcı sonsuza kadar yeniden dener); olay Failed kaydedilir.
+/// - Olay kaydı ve tahsilat tek SaveChanges = tek transaction.
 /// </summary>
-public sealed class ProcessPaymentWebhookHandler(IApplicationDbContext db, TimeProvider time)
+public sealed class ProcessPaymentWebhookHandler(IApplicationDbContext db, IReportCache reportCache, TimeProvider time)
     : IRequestHandler<ProcessPaymentWebhookCommand, WebhookProcessingResult>
 {
     public const string PaymentSucceeded = "payment.succeeded";
@@ -95,13 +94,15 @@ public sealed class ProcessPaymentWebhookHandler(IApplicationDbContext db, TimeP
         }
         catch (DbUpdateException)
         {
-            // Aynı olay eşzamanlı olarak başka bir istekte işlenmiş olabilir (sağlayıcı paralel yeniden deneme yaptı).
             var winner = await FindAsync(request.Provider, request.EventId, cancellationToken);
             if (winner is null)
                 throw;
 
             return Duplicate(winner);
         }
+
+        if (webhookEvent.Status == WebhookEventStatus.Processed)
+            await reportCache.InvalidateAsync(request.CustomerId);
 
         return new WebhookProcessingResult(webhookEvent.Status.ToString(), webhookEvent.PaymentId, webhookEvent.Note);
     }

@@ -16,29 +16,35 @@ public sealed class GetAgingReportValidator : AbstractValidator<GetAgingReportQu
     }
 }
 
-public sealed class GetAgingReportHandler(IReportQueries reports, TimeProvider time)
+public sealed class GetAgingReportHandler(IReportQueries reports, IReportCache cache, TimeProvider time)
     : IRequestHandler<GetAgingReportQuery, AgingReportDto>
 {
-    public async Task<AgingReportDto> Handle(GetAgingReportQuery request, CancellationToken cancellationToken)
+    public Task<AgingReportDto> Handle(GetAgingReportQuery request, CancellationToken cancellationToken)
     {
         var asOfDate = request.AsOfDate ?? DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
         var currency = string.IsNullOrWhiteSpace(request.Currency) ? null : request.Currency.Trim().ToUpperInvariant();
 
-        var rows = await reports.GetAgingAsync(asOfDate, request.CustomerId, currency, cancellationToken);
+        // Aynı parametreler = aynı önbellek anahtarı. Tarih anahtarın içinde: gün değişince rapor kendiliğinden yenilenir.
+        var variant = $"{asOfDate:O}:{request.CustomerId?.ToString("N") ?? "all"}:{currency ?? "all"}";
 
-        var totals = rows
-            .GroupBy(r => r.Currency)
-            .Select(g => new AgingTotalDto(
-                g.Key,
-                g.Sum(r => r.NotDue),
-                g.Sum(r => r.Days1To30),
-                g.Sum(r => r.Days31To60),
-                g.Sum(r => r.Days61To90),
-                g.Sum(r => r.Over90),
-                g.Sum(r => r.TotalOutstanding)))
-            .OrderBy(t => t.Currency)
-            .ToList();
+        return cache.GetOrCreateAsync(ReportCacheScope.Aging, variant, async token =>
+        {
+            var rows = await reports.GetAgingAsync(asOfDate, request.CustomerId, currency, token);
 
-        return new AgingReportDto(asOfDate, rows, totals);
+            var totals = rows
+                .GroupBy(r => r.Currency)
+                .Select(g => new AgingTotalDto(
+                    g.Key,
+                    g.Sum(r => r.NotDue),
+                    g.Sum(r => r.Days1To30),
+                    g.Sum(r => r.Days31To60),
+                    g.Sum(r => r.Days61To90),
+                    g.Sum(r => r.Over90),
+                    g.Sum(r => r.TotalOutstanding)))
+                .OrderBy(t => t.Currency)
+                .ToList();
+
+            return new AgingReportDto(asOfDate, rows, totals);
+        }, cancellationToken);
     }
 }

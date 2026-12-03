@@ -37,6 +37,7 @@ public sealed class CreatePaymentHandler(
     IApplicationDbContext db,
     ICurrentUser currentUser,
     PaymentApprovalOptions approvalOptions,
+    IReportCache reportCache,
     TimeProvider time) : IRequestHandler<CreatePaymentCommand, CreatePaymentResult>
 {
     public async Task<CreatePaymentResult> Handle(CreatePaymentCommand request, CancellationToken cancellationToken)
@@ -75,14 +76,16 @@ public sealed class CreatePaymentHandler(
         catch (DbUpdateException)
         {
             // Aynı anahtarla eşzamanlı gelen başka bir istek bizden önce kaydetmiş olabilir.
-            // Öyleyse onun sonucunu dön; değilse hata gerçektir, yukarı fırlat (ör. farklı anahtarla aynı faturaya
-            // eşzamanlı mahsup → RowVersion çakışması → 409, istemci yeniden dener).
             var winner = await FindByKeyAsync(key, cancellationToken);
             if (winner is null)
                 throw;
 
             return Replay(winner, request);
         }
+
+        // Onay bekleyen tahsilat ledger'a işlenmedi; raporlar değişmedi, önbelleğe dokunmaya gerek yok.
+        if (!requiresApproval)
+            await reportCache.InvalidateAsync(payment.CustomerId);
 
         return new CreatePaymentResult(PaymentDto.From(payment), IsDuplicate: false);
     }

@@ -14,6 +14,7 @@ public sealed record ApprovePaymentCommand(Guid PaymentId) : IRequest<PaymentDto
 public sealed class ApprovePaymentHandler(
     IApplicationDbContext db,
     ICurrentUser currentUser,
+    IReportCache reportCache,
     TimeProvider time) : IRequestHandler<ApprovePaymentCommand, PaymentDto>
 {
     public async Task<PaymentDto> Handle(ApprovePaymentCommand request, CancellationToken cancellationToken)
@@ -28,6 +29,8 @@ public sealed class ApprovePaymentHandler(
         await PaymentPosting.PostAsync(db, payment, now, cancellationToken);
 
         await db.SaveChangesAsync(cancellationToken);
+        await reportCache.InvalidateAsync(payment.CustomerId);
+
         return PaymentDto.From(payment);
     }
 }

@@ -35,7 +35,8 @@ try
     jwtOptions.Validate();
 
     builder.Services.AddApplication();
-    builder.Services.AddInfrastructure(connectionString);
+    var redisConnectionString = builder.Configuration.GetConnectionString("Redis") ?? "localhost:6379";
+    builder.Services.AddInfrastructure(connectionString, redisConnectionString);
 
     builder.Services.AddSingleton(jwtOptions);
     builder.Services.AddSingleton<ITokenService, JwtTokenService>();

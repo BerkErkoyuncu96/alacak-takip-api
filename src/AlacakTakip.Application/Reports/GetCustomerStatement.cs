@@ -31,55 +31,53 @@ public sealed class GetCustomerStatementValidator : AbstractValidator<GetCustome
 /// <summary>
 /// Hesap ekstresi. Bakiye bir kolondan okunmaz; ledger hareketlerinden hesaplanır:
 /// devreden bakiye (dönem öncesi hareketlerin toplamı) + her satırın yürüyen toplamı.
-/// Not: Gün sınırları UTC'ye göredir. Türkiye saatine (UTC+3) göre gün sonu, sonraki fazlarda ayarlanabilir.
+/// Sonuç cari bazında önbelleğe alınır; caride yeni hareket olunca geçersiz kılınır.
+/// Not: Gün sınırları UTC'ye göredir.
 /// </summary>
 public sealed class GetCustomerStatementHandler(
     IApplicationDbContext db,
     IReportQueries reports,
+    IReportCache cache,
     TimeProvider time) : IRequestHandler<GetCustomerStatementQuery, CustomerStatementDto>
 {
-    public async Task<CustomerStatementDto> Handle(GetCustomerStatementQuery request, CancellationToken cancellationToken)
+    public Task<CustomerStatementDto> Handle(GetCustomerStatementQuery request, CancellationToken cancellationToken)
     {
-        var customerTitle = await db.Customers
-            .AsNoTracking()
-            .Where(c => c.Id == request.CustomerId)
-            .Select(c => c.Title)
-            .FirstOrDefaultAsync(cancellationToken)
-            ?? throw new NotFoundException("Cari", request.CustomerId);
-
         var today = DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
         var to = request.To ?? today;
         var from = request.From ?? new DateOnly(to.Year, to.Month, 1);
         var currency = request.Currency.Trim().ToUpperInvariant();
 
-        var result = await reports.GetStatementAsync(
-            request.CustomerId,
-            currency,
-            ToUtcStartOfDay(from),
-            ToUtcStartOfDay(to.AddDays(1)),
-            cancellationToken);
+        var variant = $"{from:O}:{to:O}:{currency}";
 
-        var lines = result.Rows
-            .Select(r => new StatementLineDto(
-                r.EntryDate, r.Description, r.Source, r.SourceId,
-                r.Debit, r.Credit,
-                Balance: result.OpeningBalance + r.RunningTotal))
-            .ToList();
+        return cache.GetOrCreateAsync(ReportCacheScope.Statement(request.CustomerId), variant, async token =>
+        {
+            // 404 durumunda exception fırlatılır ve sonuç önbelleğe yazılmaz.
+            var customerTitle = await db.Customers
+                .AsNoTracking()
+                .Where(c => c.Id == request.CustomerId)
+                .Select(c => c.Title)
+                .FirstOrDefaultAsync(token)
+                ?? throw new NotFoundException("Cari", request.CustomerId);
 
-        var totalDebit = lines.Sum(l => l.Debit);
-        var totalCredit = lines.Sum(l => l.Credit);
+            var result = await reports.GetStatementAsync(
+                request.CustomerId, currency, ToUtcStartOfDay(from), ToUtcStartOfDay(to.AddDays(1)), token);
 
-        return new CustomerStatementDto(
-            request.CustomerId,
-            customerTitle,
-            currency,
-            from,
-            to,
-            result.OpeningBalance,
-            totalDebit,
-            totalCredit,
-            ClosingBalance: result.OpeningBalance + totalDebit - totalCredit,
-            lines);
+            var lines = result.Rows
+                .Select(r => new StatementLineDto(
+                    r.EntryDate, r.Description, r.Source, r.SourceId,
+                    r.Debit, r.Credit,
+                    Balance: result.OpeningBalance + r.RunningTotal))
+                .ToList();
+
+            var totalDebit = lines.Sum(l => l.Debit);
+            var totalCredit = lines.Sum(l => l.Credit);
+
+            return new CustomerStatementDto(
+                request.CustomerId, customerTitle, currency, from, to,
+                result.OpeningBalance, totalDebit, totalCredit,
+                ClosingBalance: result.OpeningBalance + totalDebit - totalCredit,
+                lines);
+        }, cancellationToken);
     }
 
     private static DateTimeOffset ToUtcStartOfDay(DateOnly date) =>
