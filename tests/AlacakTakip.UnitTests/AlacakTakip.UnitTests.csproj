@@ -21,6 +21,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\AlacakTakip.Domain\AlacakTakip.Domain.csproj" />
     <ProjectReference Include="..\..\src\AlacakTakip.Application\AlacakTakip.Application.csproj" />
+    <ProjectReference Include="..\..\src\AlacakTakip.API\AlacakTakip.API.csproj" />
   </ItemGroup>
 
 </Project>

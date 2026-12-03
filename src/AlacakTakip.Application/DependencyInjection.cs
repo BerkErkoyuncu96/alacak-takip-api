@@ -13,7 +13,8 @@ public static class DependencyInjection
         services.AddMediatR(cfg =>
         {
             cfg.RegisterServicesFromAssembly(assembly);
-            // Her command/query handler'a ulaşmadan önce doğrulamadan geçer.
+            // Sıra önemli: önce eklenen en dışta çalışır. Loglama, doğrulama hatalarını da görebilsin diye önce geliyor.
+            cfg.AddOpenBehavior(typeof(LoggingBehavior<,>));
             cfg.AddOpenBehavior(typeof(ValidationBehavior<,>));
         });
 
