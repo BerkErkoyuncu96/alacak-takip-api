@@ -296,3 +296,18 @@ Authorization: Bearer {{login.response.body.$.accessToken}}
 ### 42) Ekstre tekrar → HIT
 GET {{host}}/api/customers/{{customer.response.body.$.id}}/statement
 Authorization: Bearer {{login.response.body.$.accessToken}}
+
+### ================= FAZ 5.2: OUTBOX + RABBITMQ =================
+### Önce bu oturumda 1, 2, 3 gönderilmiş olmalı
+
+### 43) Onay gerektirmeyen tahsilat → outbox → RabbitMQ → bildirim
+POST {{host}}/api/payments
+Authorization: Bearer {{login.response.body.$.accessToken}}
+Content-Type: application/json
+Idempotency-Key: {{$guid}}
+
+{
+  "customerId": "{{customer.response.body.$.id}}",
+  "amount": 500.00,
+  "currency": "TRY"
+}

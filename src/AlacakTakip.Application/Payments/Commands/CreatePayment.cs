@@ -1,5 +1,6 @@
 using AlacakTakip.Application.Common.Abstractions;
 using AlacakTakip.Application.Common.Exceptions;
+using AlacakTakip.Application.Payments.Events;
 using AlacakTakip.Domain.Common;
 using AlacakTakip.Domain.Payments;
 using FluentValidation;
@@ -32,6 +33,7 @@ public sealed class CreatePaymentValidator : AbstractValidator<CreatePaymentComm
 /// 2) Aynı anahtarla eşzamanlı gelen istekler 1. kontrolü birlikte geçebilir. Bu durumda veritabanındaki
 ///    unique index ikinci kaydı reddeder; yakalanır ve kazanan kayıt döndürülür. Kaynak doğru = veritabanı.
 /// Anahtar farklı içerikle tekrar gelirse 422.
+/// Kesinleşen tahsilat için outbox'a "payment.completed" olayı yazılır (aynı transaction).
 /// </summary>
 public sealed class CreatePaymentHandler(
     IApplicationDbContext db,
@@ -67,7 +69,10 @@ public sealed class CreatePaymentHandler(
         db.Payments.Add(payment);
 
         if (!requiresApproval)
+        {
             await PaymentPosting.PostAsync(db, payment, now, cancellationToken);
+            db.OutboxMessages.Add(PaymentCompletedIntegrationEvent.ToOutboxMessage(payment, now));
+        }
 
         try
         {
@@ -76,6 +81,7 @@ public sealed class CreatePaymentHandler(
         catch (DbUpdateException)
         {
             // Aynı anahtarla eşzamanlı gelen başka bir istek bizden önce kaydetmiş olabilir.
+            // Bu durumda bizim outbox kaydımız da yazılmadı (aynı transaction): mükerrer bildirim oluşmaz.
             var winner = await FindByKeyAsync(key, cancellationToken);
             if (winner is null)
                 throw;

@@ -4,6 +4,7 @@
     <Project Path="src/AlacakTakip.Application/AlacakTakip.Application.csproj" />
     <Project Path="src/AlacakTakip.Domain/AlacakTakip.Domain.csproj" />
     <Project Path="src/AlacakTakip.Infrastructure/AlacakTakip.Infrastructure.csproj" />
+    <Project Path="src/AlacakTakip.NotificationWorker/AlacakTakip.NotificationWorker.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/AlacakTakip.IntegrationTests/AlacakTakip.IntegrationTests.csproj" />

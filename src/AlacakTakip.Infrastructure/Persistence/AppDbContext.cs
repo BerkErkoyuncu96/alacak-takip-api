@@ -6,6 +6,7 @@ using AlacakTakip.Domain.Payments;
 using AlacakTakip.Domain.Users;
 using AlacakTakip.Domain.Webhooks;
 using Microsoft.EntityFrameworkCore;
+using AlacakTakip.Application.Common.Outbox;
 
 namespace AlacakTakip.Infrastructure.Persistence;
 
@@ -19,7 +20,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<User> Users => Set<User>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     public DbSet<WebhookEvent> WebhookEvents => Set<WebhookEvent>();
-
+    public DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(AppDbContext).Assembly);

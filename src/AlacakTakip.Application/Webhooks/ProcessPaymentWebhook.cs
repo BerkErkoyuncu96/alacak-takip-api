@@ -1,5 +1,6 @@
 ﻿using AlacakTakip.Application.Common.Abstractions;
 using AlacakTakip.Application.Payments;
+using AlacakTakip.Application.Payments.Events;
 using AlacakTakip.Domain.Common;
 using AlacakTakip.Domain.Payments;
 using AlacakTakip.Domain.Webhooks;
@@ -44,9 +45,9 @@ public sealed class ProcessPaymentWebhookValidator : AbstractValidator<ProcessPa
 /// <summary>
 /// Ödeme sağlayıcısı bildirimi. İmza doğrulaması API katmanında yapılmıştır; buraya sadece doğrulanmış istek gelir.
 /// - Aynı (Provider, EventId) daha önce geldiyse yeniden işlenmez (Duplicate).
-/// - payment.succeeded: tahsilat oluşturulur, faturalara mahsup edilir, ledger'a işlenir.
+/// - payment.succeeded: tahsilat oluşturulur, faturalara mahsup edilir, ledger'a işlenir, outbox'a olay yazılır.
 /// - Cari bulunamazsa 500 dönülmez (sağlayıcı sonsuza kadar yeniden dener); olay Failed kaydedilir.
-/// - Olay kaydı ve tahsilat tek SaveChanges = tek transaction.
+/// - Olay kaydı, tahsilat ve outbox tek SaveChanges = tek transaction.
 /// </summary>
 public sealed class ProcessPaymentWebhookHandler(IApplicationDbContext db, IReportCache reportCache, TimeProvider time)
     : IRequestHandler<ProcessPaymentWebhookCommand, WebhookProcessingResult>
@@ -85,6 +86,7 @@ public sealed class ProcessPaymentWebhookHandler(IApplicationDbContext db, IRepo
 
             db.Payments.Add(payment);
             await PaymentPosting.PostAsync(db, payment, now, cancellationToken);
+            db.OutboxMessages.Add(PaymentCompletedIntegrationEvent.ToOutboxMessage(payment, now));
             webhookEvent.MarkProcessed(payment.Id);
         }
 

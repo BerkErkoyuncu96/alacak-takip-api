@@ -36,7 +36,9 @@ try
 
     builder.Services.AddApplication();
     var redisConnectionString = builder.Configuration.GetConnectionString("Redis") ?? "localhost:6379";
-    builder.Services.AddInfrastructure(connectionString, redisConnectionString);
+    var rabbitMqUri = builder.Configuration.GetConnectionString("RabbitMq")
+        ?? throw new InvalidOperationException("ConnectionStrings:RabbitMq tanımlı değil (user-secrets).");
+    builder.Services.AddInfrastructure(connectionString, redisConnectionString, rabbitMqUri);
 
     builder.Services.AddSingleton(jwtOptions);
     builder.Services.AddSingleton<ITokenService, JwtTokenService>();

@@ -1,6 +1,8 @@
 using AlacakTakip.Application.Common.Abstractions;
 using AlacakTakip.Infrastructure.Authentication;
 using AlacakTakip.Infrastructure.Caching;
+using AlacakTakip.Infrastructure.Messaging;
+using AlacakTakip.Infrastructure.Outbox;
 using AlacakTakip.Infrastructure.Persistence;
 using AlacakTakip.Infrastructure.Reports;
 using Microsoft.EntityFrameworkCore;
@@ -12,7 +14,7 @@ namespace AlacakTakip.Infrastructure;
 public static class DependencyInjection
 {
     public static IServiceCollection AddInfrastructure(
-        this IServiceCollection services, string connectionString, string redisConnectionString)
+        this IServiceCollection services, string connectionString, string redisConnectionString, string rabbitMqUri)
     {
         // Yazma tarafı: EF Core
         services.AddDbContext<AppDbContext>(options => options.UseSqlServer(connectionString));
@@ -31,6 +33,11 @@ public static class DependencyInjection
             return ConnectionMultiplexer.Connect(options);
         });
         services.AddSingleton<IReportCache, RedisReportCache>();
+
+        // Mesajlaşma: transactional outbox → RabbitMQ
+        services.AddSingleton(new RabbitMqOptions(rabbitMqUri));
+        services.AddSingleton<IMessagePublisher, RabbitMqPublisher>();
+        services.AddHostedService<OutboxProcessor>();
 
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<IPasswordHasher, Pbkdf2PasswordHasher>();
