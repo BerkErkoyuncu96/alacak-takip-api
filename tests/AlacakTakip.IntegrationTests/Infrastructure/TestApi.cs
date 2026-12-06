@@ -7,15 +7,35 @@ using System.Text.Json;
 
 namespace AlacakTakip.IntegrationTests.Infrastructure;
 
+/// <summary>DevelopmentDataSeeder'ın oluşturduğu kullanıcılar.</summary>
+public static class TestUsers
+{
+    public static readonly (string Username, string Password) Maker = ("maker", "Maker123!");
+    public static readonly (string Username, string Password) Checker = ("checker", "Checker123!");
+    public static readonly (string Username, string Password) Admin = ("admin", "Admin123!");
+}
+
 /// <summary>Testlerde tekrar eden API çağrıları. Beklenmeyen durum kodunda yanıt gövdesiyle birlikte hata verir.</summary>
 public static class TestApi
 {
+    /// <summary>Onay eşiğinin (50.000 TL) üstünde: maker-checker akışına düşer.</summary>
+    public const decimal AmountRequiringApproval = 60_000m;
+
     public static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
 
-    public static async Task<HttpClient> CreateMakerClientAsync(this ApiFactory factory)
+    public static Task<HttpClient> CreateMakerClientAsync(this ApiFactory factory) =>
+        factory.CreateClientAsAsync(TestUsers.Maker);
+
+    public static Task<HttpClient> CreateCheckerClientAsync(this ApiFactory factory) =>
+        factory.CreateClientAsAsync(TestUsers.Checker);
+
+    public static Task<HttpClient> CreateAdminClientAsync(this ApiFactory factory) =>
+        factory.CreateClientAsAsync(TestUsers.Admin);
+
+    public static async Task<HttpClient> CreateClientAsAsync(this ApiFactory factory, (string Username, string Password) user)
     {
         var client = factory.CreateClient();
-        var response = await client.PostAsJsonAsync("/api/auth/login", new { username = "maker", password = "Maker123!" });
+        var response = await client.PostAsJsonAsync("/api/auth/login", new { username = user.Username, password = user.Password });
         await EnsureStatusAsync(response, HttpStatusCode.OK);
 
         var body = await response.Content.ReadFromJsonAsync<JsonElement>();
@@ -54,14 +74,39 @@ public static class TestApi
     }
 
     public static Task<HttpResponseMessage> PostPaymentAsync(
-        this HttpClient client, Guid customerId, decimal amount, string idempotencyKey)
+        this HttpClient client, Guid customerId, decimal amount, string? idempotencyKey = null)
     {
         var request = new HttpRequestMessage(HttpMethod.Post, "/api/payments")
         {
             Content = JsonContent.Create(new { customerId, amount, currency = "TRY" })
         };
-        request.Headers.Add("Idempotency-Key", idempotencyKey);
+        request.Headers.Add("Idempotency-Key", idempotencyKey ?? $"it-{Guid.NewGuid():N}");
         return client.SendAsync(request);
+    }
+
+    /// <summary>Onay bekleyen bir tahsilat oluşturur (202) ve Id'sini döner.</summary>
+    public static async Task<Guid> CreatePendingPaymentAsync(this HttpClient client, Guid customerId)
+    {
+        var response = await client.PostPaymentAsync(customerId, AmountRequiringApproval);
+        await EnsureStatusAsync(response, HttpStatusCode.Accepted);
+
+        var body = await ReadJsonAsync(response);
+        Assert.Equal("PendingApproval", body.GetProperty("status").GetString());
+        return body.GetProperty("id").GetGuid();
+    }
+
+    public static Task<HttpResponseMessage> ApprovePaymentAsync(this HttpClient client, Guid paymentId) =>
+        client.PostAsync($"/api/payments/{paymentId}/approve", content: null);
+
+    public static Task<HttpResponseMessage> RejectPaymentAsync(this HttpClient client, Guid paymentId, string reason) =>
+        client.PostAsJsonAsync($"/api/payments/{paymentId}/reject", new { reason });
+
+    public static async Task<JsonElement> GetStatementAsync(this HttpClient client, Guid customerId, DateOnly from, DateOnly to)
+    {
+        var response = await client.GetAsync(
+            $"/api/customers/{customerId}/statement?from={from:yyyy-MM-dd}&to={to:yyyy-MM-dd}&currency=TRY");
+        await EnsureStatusAsync(response, HttpStatusCode.OK);
+        return await ReadJsonAsync(response);
     }
 
     /// <summary>Ödeme sağlayıcısını taklit eder: gövdeyi HMAC-SHA256 ile imzalar.</summary>

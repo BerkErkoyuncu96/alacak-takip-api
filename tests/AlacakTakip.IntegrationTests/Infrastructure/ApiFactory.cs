@@ -2,19 +2,19 @@
 using AlacakTakip.Infrastructure;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Testcontainers.MsSql;
+using Testcontainers.RabbitMq;
 using Testcontainers.Redis;
 
 namespace AlacakTakip.IntegrationTests.Infrastructure;
 
 /// <summary>
-/// Gerçek SQL Server + Redis container'ları üzerinde API'nin tamamını bellekte ayağa kaldırır.
-/// Tüm testler tek bir örneği paylaşır (ApiCollection); her test kendi carisini oluşturarak veri izolasyonu sağlar.
+/// Gerçek SQL Server + Redis + RabbitMQ container'ları üzerinde API'nin tamamını bellekte ayağa kaldırır
+/// (outbox işleyicisi dahil). Tüm testler tek bir örneği paylaşır (ApiCollection);
+/// her test kendi carisini oluşturarak veri izolasyonu sağlar.
 /// </summary>
 public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
@@ -24,12 +24,14 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     private const string DatabaseName = "AlacakTakip_IntegrationTests";
 
     private readonly MsSqlContainer _sql = new MsSqlBuilder("mcr.microsoft.com/mssql/server:2022-latest").Build();
-
     private readonly RedisContainer _redis = new RedisBuilder("redis:7-alpine").Build();
+    private readonly RabbitMqContainer _rabbit = new RabbitMqBuilder("rabbitmq:4-management").Build();
+
+    public string RabbitMqConnectionString => _rabbit.GetConnectionString();
 
     public async Task InitializeAsync()
     {
-        await Task.WhenAll(_sql.StartAsync(), _redis.StartAsync());
+        await Task.WhenAll(_sql.StartAsync(), _redis.StartAsync(), _rabbit.StartAsync());
 
         var connectionString = new SqlConnectionStringBuilder(_sql.GetConnectionString())
         {
@@ -40,7 +42,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         // testler her makinede (ve CI'da) yalnızca kendi container'larına bağlanır.
         Environment.SetEnvironmentVariable("ConnectionStrings__Default", connectionString);
         Environment.SetEnvironmentVariable("ConnectionStrings__Redis", _redis.GetConnectionString());
-        Environment.SetEnvironmentVariable("ConnectionStrings__RabbitMq", "amqp://unused:unused@localhost:1/");
+        Environment.SetEnvironmentVariable("ConnectionStrings__RabbitMq", _rabbit.GetConnectionString());
         Environment.SetEnvironmentVariable("Jwt__SigningKey", JwtSigningKey);
         Environment.SetEnvironmentVariable("Webhooks__PaymentProvider__Secret", WebhookSecret);
 
@@ -51,18 +53,6 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Development"); // seeder (maker/checker/admin kullanıcıları) çalışsın
-
-        builder.ConfigureTestServices(services =>
-        {
-            // Bu testler RabbitMQ'yu değil API'yi test eder. Outbox işleyicisi kapalıyken
-            // yazılan outbox satırları tabloda kalır ve testler bunları sayabilir.
-            var outboxProcessors = services
-                .Where(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType?.Name == "OutboxProcessor")
-                .ToList();
-
-            foreach (var descriptor in outboxProcessors)
-                services.Remove(descriptor);
-        });
     }
 
     /// <summary>Doğrulama için veritabanını doğrudan sorgular (API'nin kendi DbContext'i ile, ayrı bir scope'ta).</summary>
@@ -78,6 +68,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         await base.DisposeAsync();
         await _sql.DisposeAsync();
         await _redis.DisposeAsync();
+        await _rabbit.DisposeAsync();
     }
 
     private static async Task MigrateAsync(string connectionString)
