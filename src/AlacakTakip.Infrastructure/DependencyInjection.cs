@@ -17,7 +17,10 @@ public static class DependencyInjection
         this IServiceCollection services, string connectionString, string redisConnectionString, string rabbitMqUri)
     {
         // Yazma tarafı: EF Core
-        services.AddDbContext<AppDbContext>(options => options.UseSqlServer(connectionString));
+        // Deadlock (1205), bağlantı kopması gibi geçici hatalarda SaveChanges otomatik yeniden denenir.
+        // Not: Bu açıkken elle başlatılan transaction'lar CreateExecutionStrategy().ExecuteAsync içinde olmalı.
+        services.AddDbContext<AppDbContext>(options => options.UseSqlServer(connectionString, sql =>
+            sql.EnableRetryOnFailure(maxRetryCount: 3, maxRetryDelay: TimeSpan.FromSeconds(2), errorNumbersToAdd: null)));
         services.AddScoped<IApplicationDbContext>(sp => sp.GetRequiredService<AppDbContext>());
 
         // Okuma tarafı (raporlar): Dapper + stored procedure

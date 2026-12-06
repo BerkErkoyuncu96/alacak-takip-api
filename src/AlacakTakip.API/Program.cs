@@ -91,15 +91,15 @@ try
 
     var app = builder.Build();
 
-    app.UseExceptionHandler();
-    app.UseStatusCodePages();
-
     // Her HTTP isteği için tek özet satır: yöntem, yol, durum kodu, süre, kullanıcı.
     app.UseSerilogRequestLogging(options =>
     {
         options.EnrichDiagnosticContext = (diagnostics, httpContext) =>
             diagnostics.Set("UserName", httpContext.User.Identity?.Name ?? "anonymous");
     });
+
+    app.UseExceptionHandler();
+    app.UseStatusCodePages();
 
     if (app.Environment.IsDevelopment())
     {
