@@ -47,6 +47,49 @@ services:
       retries: 10
       start_period: 20s
 
+  # ---------- Uygulama (sadece: docker compose --profile app up) ----------
+
+  api:
+    profiles: ["app"]
+    build:
+      context: .
+      dockerfile: src/AlacakTakip.API/Dockerfile
+    container_name: alacaktakip-api
+    environment:
+      # Demo ortamı: Swagger açık, örnek kullanıcılar (maker/checker/admin) oluşturulur.
+      ASPNETCORE_ENVIRONMENT: "Development"
+      Database__MigrateOnStartup: "true"
+      ConnectionStrings__Default: "Server=mssql,1433;Database=AlacakTakip;User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=True"
+      ConnectionStrings__Redis: "redis:6379"
+      ConnectionStrings__RabbitMq: "amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672/"
+      Jwt__SigningKey: "${JWT_SIGNING_KEY}"
+      Webhooks__PaymentProvider__Secret: "${WEBHOOK_SECRET}"
+    ports:
+      # Sol: bilgisayardaki port (8080'i yerel Apache kullanıyor), sağ: container içindeki port.
+      - "8088:8080"
+    depends_on:
+      mssql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  worker:
+    profiles: ["app"]
+    build:
+      context: .
+      dockerfile: src/AlacakTakip.NotificationWorker/Dockerfile
+    container_name: alacaktakip-worker
+    environment:
+      ConnectionStrings__Default: "Server=mssql,1433;Database=AlacakTakip;User Id=sa;Password=${MSSQL_SA_PASSWORD};TrustServerCertificate=True"
+      ConnectionStrings__RabbitMq: "amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@rabbitmq:5672/"
+    depends_on:
+      mssql:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
 volumes:
   mssql-data:
   rabbitmq-data:

@@ -13,6 +13,8 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.IdentityModel.Tokens;
 using Serilog;
 using AlacakTakip.API.Webhooks;
+using Microsoft.EntityFrameworkCore;
+
 
 // Uygulama tam ayağa kalkmadan önceki hatalar da (ör. eksik ayar) loglanabilsin diye geçici logger.
 Log.Logger = new LoggerConfiguration().WriteTo.Console().CreateBootstrapLogger();
@@ -90,6 +92,15 @@ try
     builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 
     var app = builder.Build();
+
+    // Docker demo ortamı için: boş veritabanında şemayı kendiliğinden kurar.
+    // Varsayılan kapalı; canlıda migration'lar deploy hattında, uygulamadan ayrı ve kontrollü uygulanır.
+    if (app.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
+    {
+        await using var migrationScope = app.Services.CreateAsyncScope();
+        var dbContext = (DbContext)migrationScope.ServiceProvider.GetRequiredService<IApplicationDbContext>();
+        await dbContext.Database.MigrateAsync();
+    }
 
     // Her HTTP isteği için tek özet satır: yöntem, yol, durum kodu, süre, kullanıcı.
     app.UseSerilogRequestLogging(options =>
