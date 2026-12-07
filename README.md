@@ -1,5 +1,7 @@
 # Alacak & Tahsilat Yönetimi API
 
+[![CI](https://github.com/BerkErkoyuncu96/alacak-takip-api/actions/workflows/ci.yml/badge.svg)](https://github.com/BerkErkoyuncu96/alacak-takip-api/actions/workflows/ci.yml)
+
 Bankacılık ve finans süreçlerindeki **alacak takibi ve tahsilat yönetimini** modelleyen bir .NET 10 Web API.
 Cari hesaplar, faturalar, tahsilatlar, mahsup, onay akışı (maker-checker), ödeme sağlayıcısı webhook'ları ve
 yaşlandırma (aging) raporu içerir.
