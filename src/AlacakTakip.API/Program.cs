@@ -14,7 +14,7 @@ using Microsoft.IdentityModel.Tokens;
 using Serilog;
 using AlacakTakip.API.Webhooks;
 using Microsoft.EntityFrameworkCore;
-
+using AlacakTakip.API.OpenApi;
 
 // Uygulama tam ayağa kalkmadan önceki hatalar da (ör. eksik ayar) loglanabilsin diye geçici logger.
 Log.Logger = new LoggerConfiguration().WriteTo.Console().CreateBootstrapLogger();
@@ -87,7 +87,7 @@ try
         .AddControllers()
         .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 
-    builder.Services.AddOpenApi();
+    builder.Services.AddOpenApi(options => options.AddDocumentTransformer<BearerSecuritySchemeTransformer>());
     builder.Services.AddProblemDetails();
     builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 
@@ -115,7 +115,12 @@ try
     if (app.Environment.IsDevelopment())
     {
         app.MapOpenApi().AllowAnonymous();
-        app.UseSwaggerUI(o => o.SwaggerEndpoint("/openapi/v1.json", "AlacakTakip API v1"));
+        app.UseSwaggerUI(o =>
+        {
+            o.SwaggerEndpoint("/openapi/v1.json", "AlacakTakip API v1");
+            o.DocumentTitle = "Alacak & Tahsilat Yönetimi API";
+            o.EnablePersistAuthorization(); // girilen token sayfa yenilense de korunur
+        });
         await DevelopmentDataSeeder.SeedAsync(app.Services);
     }
 
