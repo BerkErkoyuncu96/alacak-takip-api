@@ -1,223 +1,304 @@
 # Alacak & Tahsilat Yönetimi API
 
 [![CI](https://github.com/BerkErkoyuncu96/alacak-takip-api/actions/workflows/ci.yml/badge.svg)](https://github.com/BerkErkoyuncu96/alacak-takip-api/actions/workflows/ci.yml)
+![.NET 10](https://img.shields.io/badge/.NET-10-512BD4)
+![SQL Server 2022](https://img.shields.io/badge/SQL%20Server-2022-CC2927)
+![Redis](https://img.shields.io/badge/Redis-7-DC382D)
+![RabbitMQ](https://img.shields.io/badge/RabbitMQ-4-FF6600)
 
 Bankacılık ve finans süreçlerindeki **alacak takibi ve tahsilat yönetimini** modelleyen bir .NET 10 Web API.
-Cari hesaplar, faturalar, tahsilatlar, mahsup, onay akışı (maker-checker), ödeme sağlayıcısı webhook'ları ve
-yaşlandırma (aging) raporu içerir.
+Cari hesaplar, faturalar, tahsilatlar, FIFO mahsup, maker-checker onay akışı, imzalı ödeme sağlayıcısı webhook'ları,
+yaşlandırma (aging) raporu ve hesap ekstresi içerir.
 
-![.NET](https://img.shields.io/badge/.NET-10_LTS-512BD4)
-![C#](https://img.shields.io/badge/C%23-latest-239120)
-![SQL Server](https://img.shields.io/badge/SQL_Server-2022-CC2927)
-![EF Core](https://img.shields.io/badge/EF_Core-10-512BD4)
-![Dapper](https://img.shields.io/badge/Dapper-2.1-blue)
-![Docker](https://img.shields.io/badge/Docker-Compose-2496ED)
-![Tests](https://img.shields.io/badge/unit_tests-22_passing-brightgreen)
-
-> **Neden bu proje?** Daha önce bir ERP sisteminde cari hesap ve alacak modülü geliştirdim. Bu proje, o alan
-> bilgisini bankacılık standartlarında (denetlenebilirlik, dört göz prensibi, idempotency, eşzamanlılık güvenliği,
-> hassas veri koruması) yeniden ele aldığım bir çalışma.
+Projenin odağı ekranlar değil, **paranın doğru hesaplanması ve hiçbir koşulda iki kez işlenmemesi**:
+eşzamanlı istekler, tekrar gönderilen webhook'lar, çöken servisler ve onay süreçleri altında verinin tutarlı kalması.
 
 ---
 
 ## Öne çıkanlar
 
-| Konu | Ne yapıldı | Nerede |
+| Konu | Ne yapıldı | Nasıl kanıtlandı |
 |---|---|---|
-| **Ledger (çift taraflı kayıt)** | Bakiye bir kolonda tutulmaz; değiştirilemez hareketlerden hesaplanır. Düzeltme ters kayıtla yapılır. | [`LedgerEntry.cs`](src/AlacakTakip.Domain/Ledger/LedgerEntry.cs) |
-| **FIFO mahsup** | Tahsilat, carinin açık faturalarına vadesi en eskiden başlayarak dağıtılır; artan tutar avans olarak kalır. | [`PaymentAllocator.cs`](src/AlacakTakip.Domain/Services/PaymentAllocator.cs) |
-| **Maker-checker** | Eşik üstü manuel tahsilat ikinci bir kullanıcı onaylamadan kesinleşmez. Kimse kendi işlemini onaylayamaz (Admin dahil). Kural domain'de. | [`Payment.cs`](src/AlacakTakip.Domain/Payments/Payment.cs) |
-| **İki katmanlı idempotency** | `Idempotency-Key` önce uygulamada kontrol edilir; eşzamanlı istekler için veritabanı unique index'i son savunma hattıdır. Aynı anahtar farklı içerikle gelirse `422`. | [`CreatePayment.cs`](src/AlacakTakip.Application/Payments/Commands/CreatePayment.cs) |
-| **İmzalı webhook** | HMAC-SHA256 imza, zaman damgalı replay koruması, `eventId` ile idempotency, ham gövdenin denetim için saklanması. | [`WebhooksController.cs`](src/AlacakTakip.API/Controllers/WebhooksController.cs), [`WebhookSignatureVerifier.cs`](src/AlacakTakip.API/Webhooks/WebhookSignatureVerifier.cs) |
-| **Aging raporu** | Stored procedure + Dapper, filtrelenmiş kapsayan index, `OPTION (RECOMPILE)`. Performansı ölçüldü (aşağıda). | [`AddAgingReport` migration](src/AlacakTakip.Infrastructure/Persistence/Migrations) |
-| **Hesap ekstresi** | Devreden bakiye + `SUM() OVER (... ROWS ...)` ile yürüyen bakiye, tek veritabanı gidiş-dönüşü (`QueryMultiple`). | [`DapperReportQueries.cs`](src/AlacakTakip.Infrastructure/Reports/DapperReportQueries.cs) |
-| **Kimlik doğrulama** | JWT (15 dk) + dönen refresh token (7 gün). Tekrar kullanılan refresh token çalınmış sayılır ve kullanıcının tüm oturumları kapatılır. | [`RefreshAccessToken.cs`](src/AlacakTakip.Application/Auth/RefreshAccessToken.cs) |
-| **Güvenli varsayılan** | Fallback authorization policy: `[AllowAnonymous]` yazılmayan her endpoint giriş ister. | [`Program.cs`](src/AlacakTakip.API/Program.cs) |
-| **KVKK uyumlu loglama** | Serilog ile yapılandırılmış log; IBAN, vergi numarası, parola ve token'lar merkezi bir enricher'da maskelenir. Her logda `TraceId`. | [`SensitiveDataMaskingEnricher.cs`](src/AlacakTakip.API/Logging/SensitiveDataMaskingEnricher.cs) |
+| **Ledger tabanlı bakiye** | Bakiye bir kolonda tutulmaz; değiştirilemez (append-only) hareketlerden hesaplanır. Düzeltme = ters kayıt. | Ekstre testi: yürüyen bakiye ve devreden bakiye |
+| **İdempotent tahsilat** | `Idempotency-Key` + veritabanı unique index'i (iki katman) | 20 eşzamanlı istek → **1 tahsilat, 1 ledger kaydı, 1 outbox mesajı** |
+| **Maker-checker** | Eşik üstü tahsilat onaya düşer; dört göz kuralı domain'de; çifte onaya karşı `rowversion` | Eşzamanlı 2 onay → **1 kayıt**, diğeri 409 |
+| **İmzalı webhook** | HMAC-SHA256 imza, 5 dk zaman damgası toleransı (replay koruması), olay bazında tekilleştirme | Aynı olay 10 kez eşzamanlı → **1 Processed, 9 Duplicate** |
+| **Transactional outbox** | Olay, tahsilatla **aynı transaction'da** yazılır; arka plan işleyicisi RabbitMQ'ya taşır | Gerçek RabbitMQ container'ında uçtan uca test |
+| **İdempotent tüketici** | Bildirim servisi inbox tablosu ile tekrar gelen mesajı işlemez | Aynı mesaj yeniden yayınlandı → bildirim sayısı değişmedi |
+| **Performans** | Aging raporu: stored procedure + filtered covering index | Logical read **1.632 → 490 (%70 azalma)** |
+| **Cache** | Redis cache-aside, sürüm anahtarıyla invalidation; Redis çökerse sistem yavaşlamadan çalışır | Tahsilat sonrası raporun eski veriyi göstermediği test ediliyor |
+| **Test ve CI** | 24 birim + 12 entegrasyon testi; Testcontainers ile gerçek SQL Server, Redis ve RabbitMQ | Her push'ta GitHub Actions |
+
+---
+
+## 3 dakikada çalıştır (Docker)
+
+Gereken tek şey **Docker Desktop**. .NET SDK veya Visual Studio gerekmez.
+
+```bash
+git clone https://github.com/BerkErkoyuncu96/alacak-takip-api.git
+cd alacak-takip-api
+cp .env.example .env          # Windows PowerShell: Copy-Item .env.example .env
+docker compose --profile app up -d --build
+```
+
+İlk derleme birkaç dakika sürer. Ardından:
+
+| Adres | Ne |
+|---|---|
+| http://localhost:8088/swagger | API ve etkileşimli dokümantasyon |
+| http://localhost:15672 | RabbitMQ yönetim paneli (`.env` içindeki kullanıcı) |
+
+Veritabanı şeması ve demo kullanıcılar açılışta otomatik oluşturulur.
+
+| Kullanıcı | Parola | Rol | Yetki |
+|---|---|---|---|
+| `maker` | `Maker123!` | Maker | Cari, fatura, tahsilat girer |
+| `checker` | `Checker123!` | Checker | Eşik üstü tahsilatları onaylar / reddeder |
+| `admin` | `Admin123!` | Admin | Hepsi (ama kendi girdiği kaydı onaylayamaz) |
+
+**Swagger'da denemek için:** `POST /api/auth/login` → yanıttaki `accessToken`'ı kopyala → sağ üstteki **Authorize** düğmesine yapıştır.
+
+Kapatmak için: `docker compose --profile app down` (verileri de silmek için sonuna `-v`).
 
 ---
 
 ## Mimari
 
-Clean Architecture + CQRS. Bağımlılıklar içe doğrudur; Domain hiçbir projeye bağlı değildir.
+```mermaid
+flowchart LR
+    client["İstemci / Swagger"] -- "JWT" --> api
+    psp["Ödeme sağlayıcısı"] -- "HMAC imzalı webhook" --> api
+
+    subgraph api["AlacakTakip.API"]
+        direction TB
+        ctrl["Controllers"] --> med["MediatR: Command / Query"]
+        med --> dom["Domain: Money, Payment, Ledger, FIFO"]
+        outbox["OutboxProcessor (arka plan)"]
+    end
+
+    api -- "Yazma: EF Core" --> sql[("SQL Server")]
+    api -- "Okuma: Dapper + SP" --> sql
+    api <-- "cache-aside" --> redis[("Redis")]
+    outbox -- "publish + confirm" --> mq[("RabbitMQ")]
+    mq --> worker["NotificationWorker"]
+    worker -- "inbox + bildirim" --> sql
+```
+
+### Bir tahsilatın yolculuğu
 
 ```mermaid
-flowchart TB
-    API["<b>API</b><br/>Controller, JWT, ProblemDetails,<br/>Serilog, webhook imza doğrulama"]
-    APP["<b>Application</b><br/>Command / Query + Handler (MediatR),<br/>FluentValidation, logging pipeline"]
-    INF["<b>Infrastructure</b><br/>EF Core (yazma), Dapper + SP (okuma),<br/>PBKDF2 parola özeti"]
-    DOM["<b>Domain</b><br/>Entity, Money, iş kuralları,<br/>mahsup, maker-checker"]
-    DB[("SQL Server")]
+sequenceDiagram
+    participant C as İstemci
+    participant A as API
+    participant DB as SQL Server
+    participant O as OutboxProcessor
+    participant MQ as RabbitMQ
+    participant W as NotificationWorker
 
-    API --> APP
-    API --> INF
-    INF --> APP
-    APP --> DOM
-    INF --> DB
+    C->>A: POST /api/payments (Idempotency-Key)
+    A->>DB: Tek transaction: Payment + mahsup + Ledger + OutboxMessage
+    A->>A: Redis'te rapor sürümünü artır (cache invalidation)
+    A-->>C: 201 Created
+    loop 2 saniyede bir
+        O->>DB: Yayınlanmamış mesajlar (UPDLOCK, READPAST)
+        O->>MQ: payment.completed (persistent, publisher confirm)
+        O->>DB: ProcessedAt = now
+    end
+    MQ->>W: payment.completed
+    W->>DB: Tek transaction: Inbox (MessageId PK) + Notification
+    W-->>MQ: ACK
 ```
 
-**Yazma tarafı:** EF Core, iş kuralları domain nesnelerinde.
-**Okuma tarafı (raporlar):** Dapper + stored procedure / parametreli SQL; EF'in değişiklik takibine gerek yok.
+### Katmanlar (Clean Architecture)
 
----
-
-## Teknolojiler
-
-.NET 10 (LTS) · ASP.NET Core Web API · EF Core 10 · Dapper · SQL Server 2022 · MediatR 12 · FluentValidation ·
-JWT Bearer · Serilog · xUnit · Docker Compose
-
----
-
-## Hızlı başlangıç
-
-**Gerekenler:** .NET 10 SDK, Docker Desktop
-
-```bash
-# 1) Veritabanı
-cp .env.example .env               # Windows PowerShell: Copy-Item .env.example .env
-docker compose up -d
-
-# 2) Gizli ayarlar (repoya girmez)
-dotnet user-secrets set ConnectionStrings:Default 'Server=localhost,1433;Database=AlacakTakip;User Id=sa;Password=Alacak_Dev_2026!;TrustServerCertificate=True' --project src/AlacakTakip.API
-dotnet user-secrets set Jwt:SigningKey '<en az 32 byte rastgele değer>' --project src/AlacakTakip.API
-dotnet user-secrets set Webhooks:PaymentProvider:Secret '<en az 32 byte rastgele değer>' --project src/AlacakTakip.API
-
-# 3) Şema + stored procedure
-dotnet tool install --global dotnet-ef --version 10.0.0
-dotnet ef database update --project src/AlacakTakip.Infrastructure --startup-project src/AlacakTakip.API
-
-# 4) Çalıştır
-dotnet run --project src/AlacakTakip.API --launch-profile https
-```
-
-- Swagger UI: `https://localhost:7180/swagger`
-- Uçtan uca senaryo (giriş → cari → fatura → tahsilat → onay → rapor): [`AlacakTakip.API.http`](src/AlacakTakip.API/AlacakTakip.API.http)
-- Webhook senaryoları: `powershell -ExecutionPolicy Bypass -File tools/Send-TestWebhooks.ps1`
-
-**Geliştirme kullanıcıları** (sadece Development ortamında otomatik oluşturulur):
-
-| Kullanıcı | Parola | Rol | Yetki |
-|---|---|---|---|
-| `admin` | `Admin123!` | Admin | Her şey (kendi işlemini onaylayamaz) |
-| `maker` | `Maker123!` | Maker | Cari, fatura, tahsilat oluşturma |
-| `checker` | `Checker123!` | Checker | Onay bekleyen tahsilatları onaylama / reddetme |
-
----
-
-## API
-
-| Metot | Endpoint | Açıklama | Rol |
-|---|---|---|---|
-| POST | `/api/auth/login` | Giriş; access + refresh token | Herkes |
-| POST | `/api/auth/refresh` | Token yenileme (rotation) | Herkes |
-| GET / POST | `/api/customers` | Cari listesi / oluşturma | Okuma: tümü · Yazma: Admin, Maker |
-| GET | `/api/customers/{id}` | Cari detayı + para birimi bazında bakiye | Tümü |
-| GET | `/api/customers/{id}/statement` | Hesap ekstresi (`from`, `to`, `currency`) | Tümü |
-| GET / POST | `/api/invoices` | Fatura listesi / oluşturma | Okuma: tümü · Yazma: Admin, Maker |
-| POST | `/api/payments` | Manuel tahsilat (`Idempotency-Key` header'ı zorunlu) | Admin, Maker |
-| GET | `/api/payments/pending` | Onay kuyruğu | Admin, Checker |
-| POST | `/api/payments/{id}/approve` | Onay | Admin, Checker |
-| POST | `/api/payments/{id}/reject` | Red (gerekçe zorunlu) | Admin, Checker |
-| POST | `/api/webhooks/payments` | Ödeme sağlayıcısı bildirimi (HMAC imzalı) | İmza ile |
-| GET | `/api/reports/aging` | Yaşlandırma raporu (`asOfDate`, `customerId`, `currency`) | Tümü |
-
-Bütün hatalar [RFC 7807 ProblemDetails](https://www.rfc-editor.org/rfc/rfc7807) formatında ve `traceId` ile döner:
-`400` doğrulama · `401` kimlik · `403` yetki · `404` bulunamadı · `409` çakışma · `422` iş kuralı.
+| Proje | Sorumluluk | Bağımlılık |
+|---|---|---|
+| `AlacakTakip.Domain` | Varlıklar ve iş kuralları: `Money`, `Invoice`, `Payment`, `LedgerEntry`, `PaymentAllocator` (FIFO) | Hiçbir şeye bağımlı değil |
+| `AlacakTakip.Application` | Use case'ler (CQRS + MediatR), validation, arayüzler, DTO'lar | Domain |
+| `AlacakTakip.Infrastructure` | EF Core, Dapper + stored procedure, Redis, RabbitMQ, outbox işleyicisi | Application |
+| `AlacakTakip.API` | HTTP, JWT, webhook imza doğrulama, hata eşleme, loglama | Application, Infrastructure |
+| `AlacakTakip.NotificationWorker` | Ayrı süreç: mesajı tüketir, bildirim oluşturur | **Hiçbir AlacakTakip projesine** bağımlı değil (sadece mesaj sözleşmesi) |
 
 ---
 
 ## Tasarım kararları
 
-**Bakiye neden bir kolonda değil?**
-Kolondaki bakiye her güncellemede eski değerini kaybeder. Ledger'da her hareket değiştirilemez bir kayıt olduğu
-için geçmişteki herhangi bir anın bakiyesi yeniden hesaplanabilir ve her kuruşun kaynağı bellidir. Hesap ekstresi
-bu kararın doğrudan sonucu.
+| Karar | Neden | Değerlendirilen alternatif |
+|---|---|---|
+| Bakiye kolonu yok, **ledger** var | Her kuruşun kaynağı izlenebilir; geçmiş değiştirilemez; denetim kolaylaşır | Bakiye kolonu: hızlı ama eşzamanlı güncellemede kayar, geçmiş kaybolur |
+| `decimal` + `Money` value object | Para birimi karışmasını tip sisteminde engeller; kuruşa yuvarlama tek yerde | `double`: kayan nokta hatası |
+| İdempotency'de **kaynak doğru = veritabanı** | Uygulama kontrolü yarışta ikisini de geçirebilir; unique index geçirmez | Sadece uygulama kontrolü ya da dağıtık kilit |
+| Aynı anahtar, farklı içerik → **422** | Anahtarın yanlışlıkla yeniden kullanılması sessizce yutulmaz | İlk sonucu körü körüne döndürmek |
+| Yazma EF Core, raporlar **Dapper + SP** | Yazmada domain modeli ve change tracking; raporda tam SQL kontrolü ve index'e göre yazılmış sorgu | Her şey EF: rapor sorguları kontrolsüz SQL üretir |
+| **Transactional outbox** | DB ve broker tek transaction'a alınamaz (dual-write); outbox ile mesaj ya hiç oluşmaz ya da mutlaka gider | `SaveChanges` sonrası doğrudan publish |
+| At-least-once + **inbox** | Exactly-once dağıtık sistemde pratikte yok; tekrar gelen mesaj tüketicide ayıklanır | Exactly-once varsaymak |
+| Cache invalidation **senkron** ve **sürüm anahtarıyla** | Read-your-writes: tahsilatı giren kullanıcı ekstrede hemen görür; `KEYS` taraması gerekmez | Kuyrukla asenkron invalidation, anahtar silme |
+| Redis'e ulaşılamazsa **fail-fast** | Cache hızlandırıcıdır, bağımlılık değil; Redis çökünce istekler 5 sn beklemez | Her istekte bağlantı zaman aşımını beklemek |
+| `EnableRetryOnFailure` | Eşzamanlı tahsilatlarda SQL Server deadlock'u (1205) yeniden denenir | Deadlock'ta 500 dönmek (entegrasyon testi yakaladı) |
+| Webhook'ta bilinmeyen cari → **200 + Failed kaydı** | 500 dönülürse sağlayıcı sonsuza kadar tekrar dener; olay manuel incelemeye düşer | 4xx/5xx dönmek |
+| Worker kendi şemasının sahibi | Servisler bağımsız deploy edilebilir; API migration'ları worker tablolarını bilmez | Tek ortak migration |
 
-**Idempotency neden iki katmanlı?**
-"Anahtar kullanılmış mı?" kontrolü ile kaydın yazılması arasında küçük bir zaman aralığı var (check-then-act race).
-Aynı anda gelen iki istek bu aralıkta kontrolü birlikte geçebilir. Unique index ikinci kaydı fiziksel olarak
-engeller; yakalanan hata sonrası kazanan kayıt istemciye döndürülür. **Doğruluğun son kaynağı veritabanıdır.**
-Aynı anahtarla 20 eşzamanlı istek gönderildiğinde: 1 × `201`, 19 × `200`, veritabanında tek kayıt.
+---
 
-**Maker-checker neden domain'de?**
-Kural controller'da olsaydı başka bir kod yolu (batch job, yeni bir endpoint) onu atlayabilirdi. `Payment.Approve`
-metodu hangi yoldan çağrılırsa çağrılsın aynı kontrolü yapar. Aynı tahsilatı iki kişi aynı anda onaylarsa
-`RowVersion` (optimistic concurrency) ikinci onayı `409` ile reddeder; mahsup iki kez yapılmaz.
+## Güvenilirlik ve eşzamanlılık
 
-**Webhook tahsilatı neden onaya düşmüyor? Bilinmeyen cari için neden `200`?**
-Maker-checker insan hatasına karşı bir kontrol; webhook'ta ödemeyi banka/POS teyit etmiş ve bildirimin gerçekliği
-imzayla kanıtlanmış durumda. Kalıcı hatalarda (bilinmeyen cari) `5xx` dönülürse sağlayıcı sonsuza kadar yeniden
-dener; olay `Failed` olarak gerekçesiyle saklanır ve manuel incelemeye düşer.
-
-**Neden hem EF Core hem Dapper?**
-Yazma tarafında iş kuralları domain nesnelerinde ve EF'in değişiklik takibi işe yarıyor. Raporlarda ise entity'ye
-ve değişiklik takibine ihtiyaç yok; Dapper sonucu doğrudan DTO'ya eşler. Aging raporu **stored procedure**
-(plan yönetimi ve `RECOMPILE` gerekiyordu), hesap ekstresi **parametreli SQL** (tek cari, basit sorgu).
-SP'ler EF migration'ı içinde versiyonlanır ve `database update` ile her ortama aynı şekilde kurulur.
-
-**Neden `Guid.CreateVersion7()`?**
-Rastgele GUID'ler (v4) clustered index'in ortasına eklenir ve sayfa bölünmesine (fragmentation) yol açar. v7 GUID'ler
-zamana göre sıralı olduğu için kayıtlar index'in sonuna eklenir. Performans testinde rastgele `NEWID()` ile üretilen
-veride bu etki ölçümlere de yansıdı.
-
-**Neden .NET 10 ve MediatR 12?**
-.NET 10 LTS (Kasım 2028'e kadar destekli); .NET 8 ve 9'un desteği Kasım 2026'da sona erdi. MediatR 13 ve sonrası
-ticari lisanslı olduğu için MIT lisanslı 12.x serisi kullanıldı.
+- **İdempotency (iki katman):** Önce anahtar aranır (hızlı yol). Eşzamanlı istekler bu kontrolü birlikte geçerse unique index ikinciyi reddeder, kazanan kayıt döndürülür.
+- **Optimistic concurrency:** `Invoice` ve `Payment` üzerinde `rowversion`. Aynı anda iki onay gelirse ikincisi 409 alır.
+- **Deadlock:** Aynı faturalara eşzamanlı mahsup kilitleri ters sırada alabilir; EF retry stratejisi kurban transaction'ı yeniden dener.
+- **Outbox işleyicisi:** `UPDLOCK, READPAST` ile birden fazla API kopyası aynı mesajı almaz.
+- **Bildirim servisi:** Manuel ACK; bildirim veritabanına yazılmadan mesaj onaylanmaz. İşlenemeyen mesaj dead-letter kuyruğuna gider.
+- **Bağımlılık çöküşleri:** Redis kapalı → raporlar doğrudan veritabanından. RabbitMQ kapalı → tahsilat yine başarılı, mesaj outbox'ta bekler. Worker kapalı → mesaj kalıcı kuyrukta bekler.
 
 ---
 
 ## Performans: aging raporu
 
-100.000 sentetik fatura (yaklaşık 40.000 açık), `SET STATISTICS IO` ile ölçüldü.
-Ölçüm script'leri: [`tools/sql/`](tools/sql)
+Aging raporu tüm açık faturaları vade dilimlerine (vadesi gelmemiş, 1–30, 31–60, 61–90, 90+ gün) ayırır ve bankada her sabah açılan tipik bir rapordur.
 
-| | `Invoices` logical reads |
+| | Logical reads |
 |---|---|
-| Filtrelenmiş kapsayan index **yok** | 1.632 |
-| Filtrelenmiş kapsayan index **var** | **490** (%70 azalma) |
+| İndekssiz (tablo taraması) | 1.632 |
+| `IX_Invoices_Aging` (filtered + covering) ile | **490 (%70 azalma)** |
 
-Index sadece ödenmemiş faturaları (`WHERE Status <> 'Paid'`) ve raporun ihtiyaç duyduğu kolonları (`INCLUDE`)
-taşıdığı için SQL Server asıl tabloya gitmeden raporu bu index'ten üretir. Veri tamamen bellekteyken süre farkı
-küçüktür (~90 ms / ~105 ms); asıl kazanç okunan sayfa sayısında, yani veri belleğe sığmadığında ve eşzamanlı yük
-altında.
+- **Filtered index:** Sadece açık faturaları içerir (`Status <> 'Paid'`). Kapanan faturalar index'ten çıkar; index veri büyüdükçe küçük kalır.
+- **Covering:** Raporun ihtiyaç duyduğu kolonlar `INCLUDE` ile index'te; tabloya geri dönüş (key lookup) yok.
+- **`OPTION (RECOMPILE)`:** Tek cari ve tüm cariler gibi çok farklı parametrelerde parameter sniffing yerine her çağrıya uygun plan.
+- **Hesap ekstresi:** Yürüyen bakiye `SUM() OVER (ORDER BY ...)` window function ile tek sorguda; devreden bakiye ayrı bir sorgu (`QueryMultiple`).
+
+Ölçümü tekrarlamak için: `tools/sql/perf-seed.sql` → `tools/sql/perf-measure.sql` → `tools/sql/perf-cleanup.sql`
+(`sqlcmd` ile çalıştırırken `-I` parametresi gerekir; filtered index'li tablolara yazmak `QUOTED_IDENTIFIER ON` ister).
 
 ---
 
 ## Testler
 
 ```bash
-dotnet test
+dotnet test        # Docker açık olmalı (entegrasyon testleri container açar)
 ```
 
-- **22 unit test:** `Money`, FIFO mahsup ve sıralama, dört göz kuralı, log maskeleme, webhook imza doğrulama
-  (geçerli imza, değiştirilmiş gövde, yanlış anahtar, replay, eksik header).
-- **Eşzamanlılık:** Aynı `Idempotency-Key` ile 20 eşzamanlı istek ve aynı webhook olayı ile 10 eşzamanlı istek;
-  her ikisinde de tek kayıt oluşur.
+| Proje | Sayı | Kapsam |
+|---|---|---|
+| `AlacakTakip.UnitTests` | 24 | `Money` yuvarlama ve para birimi, FIFO mahsup, onay kuralları, log maskeleme, webhook imzası, outbox mesajı |
+| `AlacakTakip.IntegrationTests` | 12 | Gerçek SQL Server + Redis + RabbitMQ (Testcontainers) üzerinde HTTP'den veritabanına uçtan uca |
+
+Entegrasyon testleri sadece HTTP durum koduna bakmaz; **veritabanında gerçekte ne oluştuğunu sayar**:
+
+- 20 eşzamanlı aynı anahtarlı tahsilat → 1 tahsilat, 1 ledger kaydı, 1 outbox mesajı
+- Aynı anahtar, farklı tutar → 422
+- 10 eşzamanlı aynı webhook → 1 Processed; yanlış imza → 401 ve veritabanına hiçbir şey yazılmaz; eski zaman damgası → 401
+- Maker onaylayamaz (403); kayıt sahibi kendi kaydını onaylayamaz (422); eşzamanlı 2 onay → 1 kayıt; reddedilen tahsilat ledger'a girmez
+- Aging dilimleri, FIFO mahsup ve tahsilattan sonra cache'in eski raporu göstermemesi
+- Ekstrede yürüyen bakiye, devreden bakiye ve cari bazında cache invalidation
+- Tahsilat olayının RabbitMQ'ya outbox Id'si ile, kalıcı olarak ulaşması
+
+> Bu testler geliştirme sırasında gerçek bir hata yakaladı: eşzamanlı tahsilatlarda SQL Server deadlock'u 500 dönüyordu.
+> Çözüm, EF Core retry stratejisi ve retry stratejisiyle uyumlu hale getirilen outbox transaction'ı oldu.
+
+---
+
+## Güvenlik
+
+- **JWT** (15 dk) + **dönen refresh token** (veritabanında SHA-256 hash'i saklanır; çalınmış token yeniden kullanılırsa kullanıcının tüm oturumları iptal edilir)
+- Parolalar **PBKDF2-SHA512, 210.000 iterasyon**
+- **Fallback authorization policy:** Açıkça izin verilmeyen her endpoint giriş ister
+- Rol tabanlı yetki (Maker / Checker / Admin) + domain'de **dört göz kuralı**
+- Webhook'ta **HMAC-SHA256** imza, sabit zamanlı karşılaştırma, replay koruması
+- **Log maskeleme:** IBAN, vergi numarası ve parolalar loglara açık yazılmaz (`TR33******************1326`)
+- Gizli bilgiler koda girmez: geliştirmede user-secrets, Docker'da `.env` (git'e girmez)
+- CI'da `NU1903` hata kabul edilir: yüksek riskli güvenlik açığı olan bir paketle build geçmez
+- Container'lar root olmayan kullanıcıyla çalışır
+
+---
+
+## API uç noktaları
+
+| Yöntem | Yol | Rol |
+|---|---|---|
+| POST | `/api/auth/login`, `/api/auth/refresh` | Herkes |
+| POST / GET | `/api/customers`, `/api/customers/{id}` | Yazma: Maker, Admin · Okuma: giriş yapmış |
+| GET | `/api/customers/{id}/statement?from=&to=&currency=` | Giriş yapmış |
+| POST / GET | `/api/invoices`, `/api/invoices/{id}` | Yazma: Maker, Admin · Okuma: giriş yapmış |
+| POST | `/api/payments` (`Idempotency-Key` zorunlu) | Maker, Admin |
+| GET | `/api/payments/{id}`, `/api/payments/pending` | Giriş yapmış |
+| POST | `/api/payments/{id}/approve`, `/api/payments/{id}/reject` | Checker, Admin |
+| POST | `/api/webhooks/payments` | Ödeme sağlayıcısı (HMAC imzası) |
+| GET | `/api/reports/aging?asOfDate=&customerId=&currency=` | Giriş yapmış |
+
+Hatalar standart **ProblemDetails** (RFC 9457) olarak döner: 400 validation, 401, 403, 404, 409 (çakışma / eşzamanlılık), 422 (iş kuralı / idempotency anahtarı yeniden kullanımı).
+Tüm istekler `src/AlacakTakip.API/AlacakTakip.API.http` dosyasında örneklerle hazır.
+
+---
+
+## Geliştirme ortamı (Visual Studio)
+
+```bash
+# 1) Sadece altyapı: SQL Server, Redis, RabbitMQ
+docker compose up -d
+
+# 2) Gizli bilgiler (API)
+dotnet user-secrets set "ConnectionStrings:Default" "Server=localhost,1433;Database=AlacakTakip;User Id=sa;Password=<MSSQL_SA_PASSWORD>;TrustServerCertificate=True" --project src/AlacakTakip.API
+dotnet user-secrets set "ConnectionStrings:RabbitMq" "amqp://<RABBITMQ_USER>:<RABBITMQ_PASSWORD>@localhost:5672/" --project src/AlacakTakip.API
+dotnet user-secrets set "Jwt:SigningKey" "<en az 32 karakter>" --project src/AlacakTakip.API
+dotnet user-secrets set "Webhooks:PaymentProvider:Secret" "<gizli anahtar>" --project src/AlacakTakip.API
+
+# 3) Gizli bilgiler (bildirim servisi)
+dotnet user-secrets set "ConnectionStrings:Default" "<API ile aynı>" --project src/AlacakTakip.NotificationWorker
+dotnet user-secrets set "ConnectionStrings:RabbitMq" "<API ile aynı>" --project src/AlacakTakip.NotificationWorker
+
+# 4) Veritabanı
+dotnet ef database update --project src/AlacakTakip.Infrastructure --startup-project src/AlacakTakip.API
+```
+
+Visual Studio'da **Configure Startup Projects → Multiple** ile `AlacakTakip.API` ve `AlacakTakip.NotificationWorker` birlikte başlatılır.
+Swagger: https://localhost:7180/swagger
+
+Yardımcı script'ler (`tools/`):
+
+| Script | Ne yapar |
+|---|---|
+| `Send-TestWebhooks.ps1` | İmzalı webhook senaryoları: geçerli, tekrar, değiştirilmiş gövde, yanlış anahtar, replay, 10 eşzamanlı teslim |
+| `Test-OutboxScenarios.ps1` | Worker kapalıyken mesajın kuyrukta beklemesi ve webhook → bildirim zinciri |
+| `sql/perf-*.sql` | Aging raporu performans ölçümü |
 
 ---
 
 ## Proje yapısı
 
 ```
-src/
-  AlacakTakip.Domain/           Entity, Money, ledger, mahsup, maker-checker kuralları
-  AlacakTakip.Application/      Command/Query + Handler, validation, logging pipeline, rapor DTO'ları
-  AlacakTakip.Infrastructure/   EF Core, migration'lar (SP dahil), Dapper sorguları, parola özeti
-  AlacakTakip.API/              Controller, JWT, webhook imza doğrulama, hata yönetimi, Serilog
-tests/
-  AlacakTakip.UnitTests/
-  AlacakTakip.IntegrationTests/ (yol haritasında)
-tools/
-  Send-TestWebhooks.ps1         İmzalı webhook senaryoları
-  sql/                          Performans ölçüm script'leri
+├── src
+│   ├── AlacakTakip.Domain                 # Varlıklar, Money, Ledger, FIFO mahsup, iş kuralları
+│   ├── AlacakTakip.Application            # Command/Query handler'ları, validation, pipeline behavior'ları
+│   ├── AlacakTakip.Infrastructure         # EF Core, migration'lar, Dapper raporları, Redis, RabbitMQ, outbox
+│   ├── AlacakTakip.API                    # Controller'lar, JWT, webhook doğrulama, Serilog, OpenAPI
+│   └── AlacakTakip.NotificationWorker     # Ayrı servis: RabbitMQ tüketicisi, inbox, bildirim
+├── tests
+│   ├── AlacakTakip.UnitTests
+│   └── AlacakTakip.IntegrationTests       # WebApplicationFactory + Testcontainers
+├── tools                                  # Test script'leri ve performans SQL'leri
+├── .github/workflows/ci.yml               # Build + test + Docker imajları
+└── docker-compose.yml                     # Altyapı; --profile app ile tüm sistem
 ```
 
 ---
 
-## Yol haritası
+## Teknolojiler
 
-- [ ] Redis ile aging raporu ve ekstre önbelleği; tahsilat geldiğinde invalidation
-- [ ] Transactional outbox + RabbitMQ ile tahsilat bildirimleri
-- [ ] Testcontainers ile gerçek SQL Server üzerinde integration testler
-- [ ] API'nin de docker-compose'a alınması, GitHub Actions CI
-- [ ] DBS (Doğrudan Borçlandırma Sistemi) simülasyonu ve gün sonu batch işlemleri
+.NET 10 · ASP.NET Core · EF Core 10 · Dapper · SQL Server 2022 · MediatR · FluentValidation · Redis (StackExchange.Redis) ·
+RabbitMQ (RabbitMQ.Client 7) · Serilog · xUnit · Testcontainers · Docker · GitHub Actions
+
+---
+
+## Bilinçli olarak kapsam dışı bırakılanlar
+
+Gerçek bir sistemde bir sonraki adımlar şunlar olurdu; bu projede bilinçli olarak eklenmedi:
+
+- **Cache stampede koruması:** TTL dolduğu anda aynı rapor için çok sayıda istek veritabanına gider. Yoğun senaryoda `HybridCache` veya Redis üzerinde kısa kilit.
+- **Gecikmeli yeniden deneme kuyruğu:** İşlenemeyen mesaj şu an doğrudan dead-letter kuyruğuna gider; bir sonraki adım TTL'li retry kuyruğu.
+- **Outbox temizliği:** Yayınlanmış kayıtlar birikir (filtered index sayesinde performansı etkilemez); canlıda periyodik temizlik job'ı.
+- **CD:** İmajların registry'ye gönderilmesi ve deploy. Migration'lar canlıda uygulama açılışında değil, deploy hattında ayrı adım olarak uygulanmalı.
+- **Audit log** ve **DBS (Doğrudan Borçlandırma Sistemi)** entegrasyonu.
+
+---
+
+Berk Erkoyuncu · [GitHub](https://github.com/BerkErkoyuncu96)
